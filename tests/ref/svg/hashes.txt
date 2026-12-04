@@ -2016,5 +2016,6 @@ eaf5a5eec801d272e714cea4a912284a vertical-shift
 8e2d6c3adbda4879a0bd527f63d3e8b3 vertical-sideways
 6407c68c4f97253d6051e30037d563c4 vertical-single-char
 5ff4c0592f992940bfab90fd34339fa8 vertical-vert-fallback
+a66dbe7c9429667740d80bebd524808a vertical-vert-fallback-cns
 0925c9a5cb3dbc740120ee4f153491f8 vertical-vietnamese
 7bfad4ad0b834cb8f02d003e75bbad6c while-loop-basic

@@ -82,6 +82,15 @@ x#super[2]とx#sub[2]
 #set par(leading: 5pt)
 「引用」（括弧）——……ー
 
+--- vertical-vert-fallback-cns paged ---
+// The fullwidth colon and semicolon are upright and centered in Chinese
+// typography (CLReq 2.1.2), so they are not rotated even when the font does not
+// provide a vertical form for them. Only Japanese rotates them.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "zh", region: "TW", size: 10pt, dir: ttb, features: (vert: 0))
+#set par(leading: 5pt)
+甲：乙；丙。「丁」
+
 --- vertical-box paged ---
 // Inline boxes are rotated by 90° clockwise and centered on the column's axis.
 #set page(width: 100pt, height: 100pt, margin: 10pt)

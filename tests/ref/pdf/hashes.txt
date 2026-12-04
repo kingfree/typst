@@ -2025,5 +2025,6 @@ a4519c77f619d5973ea250495e110a19 vertical-shift
 519e19fe08f1a35ac5476acb07b0fe32 vertical-sideways
 693c70e72d96b97bd1ef230d5310a9d9 vertical-single-char
 e3c41d4fb3c8c2f82b604a789f5d2bcc vertical-vert-fallback
+9f5cef016ba84cbf98ee624f51d5a7f9 vertical-vert-fallback-cns
 a661a548e2d7dbfa0a7d679a773b69d1 vertical-vietnamese
 9a2370b2c45ef2df945e19dece2df660 while-loop-basic

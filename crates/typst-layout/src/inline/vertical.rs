@@ -20,7 +20,7 @@ use typst_library::text::{FontInstance, Glyph, TextElem, TextItem, is_default_ig
 use typst_utils::SliceExt;
 
 use super::deco::decorate_vertical;
-use super::shaping::{ShapedGlyph, ShapedText};
+use super::shaping::{CjkPunctStyle, ShapedGlyph, ShapedText};
 use super::SpanMapper;
 use crate::modifiers::FrameModifyText;
 
@@ -188,11 +188,21 @@ pub(super) fn is_rotated_upright(c: char) -> bool {
 /// `vert` feature. If shaping with a top-to-bottom direction produced the font's default glyph
 /// for the character, no substitution took place and the layout has to rotate the glyph itself by
 /// setting it sideways.
+///
+/// The fullwidth colon and semicolon are an exception: In Chinese and Korean typography they are
+/// upright and centered in vertical text as well (CLReq 2.1.2, 教育部《重訂標點符號手冊》), and
+/// fonts for Chinese provide that upright form as the *default* glyph, substituting a rotated one
+/// only for some languages. Rotating them would turn the Taiwan-style forms into Japanese ones, so
+/// they are only rotated for Japanese.
 pub(super) fn needs_rotation_fallback(
     font: &FontInstance,
     glyph_id: u16,
     c: char,
+    style: CjkPunctStyle,
 ) -> bool {
+    if matches!(c, '\u{FF1A}' | '\u{FF1B}') && style != CjkPunctStyle::Jis {
+        return false;
+    }
     is_rotated_upright(c)
         && font.ttf().glyph_index(c).is_some_and(|id| id.0 == glyph_id)
 }

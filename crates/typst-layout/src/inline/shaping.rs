@@ -779,6 +779,7 @@ pub fn shape_range<'a>(
     let lang = styles.get(TextElem::lang);
     let region = styles.get(TextElem::region);
     let vertical = styles.resolve(TextElem::dir).axis() == Axis::Y;
+    let punct_style = cjk_punct_style(lang, region);
     let mut process = |range: Range, level: BidiLevel, sideways: bool| {
         // BiDi reordering is not supported within vertical text. Runs are
         // always laid out from top to bottom in logical order.
@@ -808,6 +809,7 @@ pub fn shape_range<'a>(
                     &glyph.font,
                     glyph.glyph_id,
                     glyph.c,
+                    punct_style,
                 );
                 match (fallback, needs) {
                     (None, true) => {
