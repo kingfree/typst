@@ -22,7 +22,7 @@
 | `columns()` 元素 | 支持：段沿 block 轴堆叠，首段在右；`separator` 沿线方向；`balanced` 可用 |
 | 行内装饰 | `underline` 在列的**右**侧、`overline` 在列的**左**侧、`strike` 穿过列轴；按行的 em 盒定位，可跨列断开；`evade` 不生效（线连续） |
 | 基线位移 | `#super` / `#sub`、`text(baseline:)` 对正立字也生效：正位移往页面左，负位移往页面右 |
-| 竖排字形回退 | 字体缺 `vert` 时，UCD `VerticalOrientation = R`/`Tr` 的字符（括号、破折号、省略号、长音符等）自动旋转 90° |
+| 竖排字形回退 | 字体缺 `vert` 时，UCD `VerticalOrientation = R`/`Tr` 的字符（括号、破折号、省略号、长音符等）自动旋转 90°；全角冒号 / 分号只在日文（JIS）下才旋转，中文与韩文保持直立居中 |
 | HTML 导出 | 竖排下直接报错（PDF / PNG / SVG 正常） |
 
 用户态的縦中横、ルビ、书籍模板见宏包

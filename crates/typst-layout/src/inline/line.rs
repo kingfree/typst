@@ -11,7 +11,7 @@ use typst_utils::Numeric;
 
 use super::*;
 use crate::inline::linebreak::Trim;
-use crate::inline::shaping::{Adjustability, ShapedGlyph};
+use crate::inline::shaping::{Adjustability, CjkPunctStyle, ShapedGlyph};
 use crate::modifiers::{
     FrameModifiers, FrameModify, FrameModifyText, layout_and_modify_without_links,
 };
@@ -398,6 +398,16 @@ fn adjust_cj_at_line_end(p: &Preparation, items: &mut Items) {
     let style = cjk_punct_style(shaped.lang, shaped.region);
 
     if glyph.is_cjk_left_aligned_punctuation(style) {
+        // JIS X 4051 requires the half-width space after a full stop (句点類) to be kept even at
+        // the end of a line; only the other punctuation may be set solid there (ベタ組).
+        // JLReq 3.1.9 allows both, but JIS-based implementations like jlreq keep the space. This
+        // is only applied in vertical writing mode, so that horizontal layout is unaffected.
+        if matches!(style, CjkPunctStyle::Jis)
+            && shaped.is_vertical()
+            && matches!(glyph.c, '。' | '．')
+        {
+            return;
+        }
         // If the last glyph is a CJK punctuation, we want to
         // shrink it.
         let shrink = glyph.shrinkability().1;

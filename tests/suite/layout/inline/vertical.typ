@@ -130,6 +130,16 @@ x#super[2]とx#sub[2]
 #set par(leading: 5pt, justify: true)
 Tôi là người Việt Nam. Ý tưởng mới.
 
+--- vertical-jis-line-end paged ---
+// JIS X 4051 keeps the half-width space after a full stop at the end of a line
+// (句点類の後ろは、行末に配置する場合を含めて必ず二分アキを確保する), while other
+// punctuation may be set solid there. Here the second line ends with a full stop
+// and the last line with a comma.
+#set page(width: 100pt, height: 50pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt)
+あいうえお。かきくけこ、
+
 --- vertical-btt eval ---
 // Bottom-to-top text is not supported.
 // Error: 16-19 bottom-to-top text direction is not supported
