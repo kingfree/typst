@@ -16,7 +16,7 @@ use typst_library::engine::Engine;
 use typst_library::layout::{
     Abs, Em, Frame, FrameItem, GroupItem, Point, Ratio, Size, Transform,
 };
-use typst_library::text::{FontInstance, Glyph, TextElem, TextItem};
+use typst_library::text::{FontInstance, Glyph, TextElem, TextItem, is_default_ignorable};
 use typst_utils::SliceExt;
 
 use super::shaping::{ShapedGlyph, ShapedText};
@@ -44,6 +44,7 @@ pub(super) fn is_upright(c: char) -> bool {
         | '\u{3000}'..='\u{303F}' // CJK symbols and punctuation
         | '\u{3040}'..='\u{30FF}' // Hiragana and Katakana
         | '\u{3100}'..='\u{312F}' // Bopomofo
+        | '\u{02EA}'..='\u{02EB}' // Bopomofo tone modifiers
         | '\u{1100}'..='\u{11FF}' // Hangul Jamo (conjoining)
         | '\u{3130}'..='\u{318F}' // Hangul compatibility jamo
         | '\u{3190}'..='\u{31FF}' // Kanbun, enclosed CJK, kana extensions
@@ -59,8 +60,18 @@ pub(super) fn is_upright(c: char) -> bool {
         | '\u{FE30}'..='\u{FE4F}' // CJK compatibility forms
         | '\u{FE50}'..='\u{FE6F}' // Small form variants
         | '\u{FF00}'..='\u{FFEF}' // Halfwidth and fullwidth forms
+        | '\u{16FE0}'..='\u{16FF6}' // Iteration marks, Vietnamese reading marks
         | '\u{17000}'..='\u{187FF}' // Tangut
+        | '\u{18800}'..='\u{18AFF}' // Tangut Components
+        | '\u{18B00}'..='\u{18CFF}' // Khitan Small Script
+        | '\u{18D00}'..='\u{18DFF}' // Tangut Supplement, Tangut Components Supplement
+        | '\u{18E00}'..='\u{191DF}' // Jurchen, Jurchen Radicals
+        | '\u{1AFF0}'..='\u{1B16F}' // Kana Extended-B, Kana Supplement, Kana Extended-A, Small Kana Extension
+        | '\u{1B170}'..='\u{1B2FF}' // Nushu
+        | '\u{1D300}'..='\u{1D35F}' // Tai Xuan Jing symbols
+        | '\u{1F200}'..='\u{1F2FF}' // Enclosed Ideographic Supplement
         | '\u{20000}'..='\u{3FFFF}' // CJK unified ideographs extensions B to G
+        | '\u{4DC0}'..='\u{4DFF}' // Yijing hexagram symbols
         // Punctuation that is fullwidth in CJK fonts.
         | '\u{00B7}'
         | '\u{2014}'
@@ -83,20 +94,49 @@ pub(super) fn is_upright(c: char) -> bool {
 /// CJK characters are set upright. Other characters are rotated sideways if
 /// they are adjacent to another such character (i.e. if they are part of a
 /// word or a number of two or more characters) and set upright otherwise.
-pub(super) fn orientation_at(text: &str, i: usize) -> Orientation {
+/// With `rotate_all`, every non-upright character is rotated sideways, even
+/// when isolated; this is what Vietnamese needs, as its words must stay
+/// intact.
+pub(super) fn orientation_at(text: &str, i: usize, rotate_all: bool) -> Orientation {
     let Some(c) = text[i..].chars().next() else { return Orientation::Upright };
-    if is_upright(c) {
+    if is_upright(c) || is_default_ignorable(c) {
         return Orientation::Upright;
     }
+    if rotate_all || is_rotated_vertical(c) {
+        return Orientation::Sideways;
+    }
 
-    let before = text[..i].chars().next_back().is_some_and(|c| !is_upright(c));
-    let after =
-        text[i + c.len_utf8()..].chars().next().is_some_and(|c| !is_upright(c));
+    // Default-ignorable characters (zero-width space, BiDi controls, …) do not
+    // take part in the decision.
+    let before = text[..i]
+        .chars()
+        .rev()
+        .find(|c| !is_default_ignorable(*c))
+        .is_some_and(|c| !is_upright(c));
+    let after = text[i + c.len_utf8()..]
+        .chars()
+        .find(|c| !is_default_ignorable(*c))
+        .is_some_and(|c| !is_upright(c));
 
     match before || after {
         true => Orientation::Sideways,
         false => Orientation::Upright,
     }
+}
+
+/// Whether a character is always rotated sideways in vertical writing mode.
+///
+/// These scripts are written vertically in their fonts' native orientation, so
+/// in horizontal layout they lie on their side (UCD VerticalOrientation = R).
+/// The 90° clockwise rotation that a sideways run receives from the page-level
+/// rotation restores their native orientation. They must be rotated even when
+/// isolated, which is why they do not consult their neighbors.
+pub(super) fn is_rotated_vertical(c: char) -> bool {
+    matches!(c,
+        '\u{1800}'..='\u{18AF}'   // Mongolian (also used for Manchu)
+        | '\u{11660}'..='\u{1166C}' // Mongolian Supplement
+        | '\u{A840}'..='\u{A87F}'  // Phags-pa
+    )
 }
 
 /// The metrics of a glyph in vertical writing mode, in the transposed
@@ -337,4 +377,64 @@ pub(super) fn build_vertical(
 
     frame.modify_shaped_text(shaped.styles);
     frame
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn orientation(text: &str) -> Vec<Orientation> {
+        text.char_indices().map(|(i, _)| orientation_at(text, i, false)).collect()
+    }
+
+    #[test]
+    fn test_is_upright() {
+        // CJK, Hangul, kana, fullwidth forms.
+        for c in ['字', 'あ', 'ア', '한', 'ᄀ', 'Ａ', '，', '。'] {
+            assert!(is_upright(c), "{c:?} should be upright");
+        }
+        // Scripts with VerticalOrientation = U that were missing.
+        for c in ['\u{1B170}', '\u{18B00}', '\u{18800}', '\u{18E00}', '\u{16FF0}'] {
+            assert!(is_upright(c), "{c:?} should be upright");
+        }
+        // Latin, digits and Mongolian are not upright.
+        for c in ['a', '1', '\u{1820}', '\u{A840}'] {
+            assert!(!is_upright(c), "{c:?} should not be upright");
+        }
+    }
+
+    #[test]
+    fn test_is_rotated_vertical() {
+        for c in ['\u{1820}', '\u{11660}', '\u{A840}'] {
+            assert!(is_rotated_vertical(c), "{c:?} should always be sideways");
+        }
+        for c in ['a', '1', '字', '\u{1B170}'] {
+            assert!(!is_rotated_vertical(c), "{c:?} should not be forced sideways");
+        }
+    }
+
+    #[test]
+    fn test_orientation() {
+        use Orientation::*;
+        // A single Latin letter between CJK characters is upright; a run of
+        // two or more is sideways.
+        assert_eq!(orientation("a字"), [Upright, Upright]);
+        assert_eq!(orientation("字a"), [Upright, Upright]);
+        assert_eq!(orientation("ab字"), [Sideways, Sideways, Upright]);
+        assert_eq!(orientation("字ab"), [Upright, Sideways, Sideways]);
+        assert_eq!(orientation("2026年"), [Sideways; 4].into_iter().chain([Upright]).collect::<Vec<_>>());
+        // Default-ignorable characters do not influence the decision and are
+        // treated as upright themselves (they produce no glyphs).
+        assert_eq!(orientation("a\u{202C}字"), [Upright, Upright, Upright]);
+        assert_eq!(orientation("a\u{200B}b"), [Sideways, Upright, Sideways]);
+        // Mongolian is sideways even when isolated.
+        assert_eq!(orientation("\u{1820}"), [Sideways]);
+        assert_eq!(orientation("字\u{1820}字"), [Upright, Sideways, Upright]);
+        // With `rotate_all`, isolated Latin letters are sideways too.
+        let text = "a字b";
+        assert_eq!(
+            text.char_indices().map(|(i, _)| orientation_at(text, i, true)).collect::<Vec<_>>(),
+            [Sideways, Upright, Sideways],
+        );
+    }
 }

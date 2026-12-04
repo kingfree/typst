@@ -59,6 +59,22 @@
 #set par(leading: 5pt)
 "\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}"
 
+--- vertical-single-char paged ---
+// A single Latin letter or digit at the end of a text element is upright, just
+// like one in the middle of a paragraph.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt)
+#text[a]字#text[1]月 a字
+
+--- vertical-vietnamese paged ---
+// Vietnamese: Latin words are rotated sideways as a whole, including
+// single-letter words.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: ("Libertinus Serif", "Noto Serif CJK JP"), lang: "vi", size: 10pt, dir: ttb)
+#set par(leading: 5pt, justify: true)
+Tôi là người Việt Nam. Ý tưởng mới.
+
 --- vertical-btt eval ---
 // Bottom-to-top text is not supported.
 // Error: 16-19 bottom-to-top text direction is not supported

@@ -198,14 +198,23 @@ pub fn collect<'a>(
         } else if let Some(elem) = child.to_packed::<TextElem>() {
             collector.build_text(styles, |full| {
                 let dir = styles.resolve(TextElem::dir);
-                if dir != config.dir {
-                    // Insert "Explicit Directional Embedding".
+                // Insert "Explicit Directional Embedding". Vertical directions
+                // have no embedding, so nothing needs to be popped afterwards.
+                let embedded = if dir != config.dir {
                     match dir {
-                        Dir::LTR => full.push_str(LTR_EMBEDDING),
-                        Dir::RTL => full.push_str(RTL_EMBEDDING),
-                        _ => {}
+                        Dir::LTR => {
+                            full.push_str(LTR_EMBEDDING);
+                            true
+                        }
+                        Dir::RTL => {
+                            full.push_str(RTL_EMBEDDING);
+                            true
+                        }
+                        _ => false,
                     }
-                }
+                } else {
+                    false
+                };
 
                 if let Some(case) = styles.get(TextElem::case) {
                     full.push_str(&case.apply(&elem.text));
@@ -213,7 +222,7 @@ pub fn collect<'a>(
                     full.push_str(&elem.text);
                 }
 
-                if dir != config.dir {
+                if embedded {
                     // Insert "Pop Directional Formatting".
                     full.push_str(POP_EMBEDDING);
                 }

@@ -817,8 +817,10 @@ pub fn shape_range<'a>(
             }
             Smart::Custom(_) => Script::Unknown,
         };
+        // Vietnamese words must stay intact when rotated, so even isolated
+        // letters are set sideways.
         let orientation = match vertical {
-            true => orientation_at(text, i),
+            true => orientation_at(text, i, lang == Lang::VIETNAMESE),
             false => Orientation::Horizontal,
         };
 
