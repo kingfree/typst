@@ -2,7 +2,7 @@
 //!
 //! In vertical writing mode, the inline layout keeps working in a transposed
 //! coordinate system: `x` runs along the line (downwards on the page) and `y`
-//! is the cross axis (positive towards the right of the page). Line breaking,
+//! is the cross axis (positive towards the left of the page). Line breaking,
 //! justification and punctuation adjustment are reused unchanged. Only when a
 //! run's frame is built is the result rotated into place: Upright glyphs are
 //! emitted as text items that advance downwards, wrapped in a group that is
@@ -19,6 +19,7 @@ use typst_library::layout::{
 use typst_library::text::{FontInstance, Glyph, TextElem, TextItem, is_default_ignorable};
 use typst_utils::SliceExt;
 
+use super::deco::decorate_vertical;
 use super::shaping::{ShapedGlyph, ShapedText};
 use super::SpanMapper;
 use crate::modifiers::FrameModifyText;
@@ -139,6 +140,63 @@ pub(super) fn is_rotated_vertical(c: char) -> bool {
     )
 }
 
+/// Whether a character that is set upright by default has a glyph that is rotated by 90° in
+/// vertical writing mode (UCD `VerticalOrientation = R` or `Tr`).
+///
+/// These characters are upright in the sense that they are not part of a sideways run, but their
+/// glyphs are rotated in vertical text: brackets, dashes, ellipses, quotation marks, the prolonged
+/// sound mark and so on. Fonts provide the rotated glyphs through the `vert` feature; if a font
+/// does not, the layout has to rotate them itself (see [`needs_rotation_fallback`]).
+///
+/// The list is the intersection of `VerticalOrientation = R`/`Tr` with the characters that
+/// [`is_upright`] covers, as of Unicode 17.
+pub(super) fn is_rotated_upright(c: char) -> bool {
+    matches!(c,
+        '\u{00B7}'                  // Middle dot
+        | '\u{2014}'..='\u{2015}'   // Em dash, horizontal bar
+        | '\u{2018}'..='\u{201D}'   // Curly quotation marks
+        | '\u{2026}'                // Horizontal ellipsis
+        | '\u{3008}'..='\u{3011}'   // 〈〉《》「」『』【】
+        | '\u{3014}'..='\u{301F}'   // 〔〕〖〗〘〙〚〛
+        | '\u{3030}'                // Wavy dash
+        | '\u{30A0}'                // Katakana-hiragana double hyphen
+        | '\u{30FC}'                // Prolonged sound mark
+        | '\u{FE49}'..='\u{FE4F}'   // Dashed overline, centreline overline, wavy overline
+        | '\u{FE58}'..='\u{FE5E}'   // Small em dash, small parentheses, small brackets
+        | '\u{FE63}'..='\u{FE66}'   // Small hyphen-minus, small less-than/greater-than
+        | '\u{FF08}'..='\u{FF09}'   // Fullwidth parentheses
+        | '\u{FF0D}'                // Fullwidth hyphen-minus
+        | '\u{FF1A}'..='\u{FF1E}'   // Fullwidth colon, semicolon, less-than, equals, greater-than
+        | '\u{FF3B}'                // Fullwidth left square bracket
+        | '\u{FF3D}'                // Fullwidth right square bracket
+        | '\u{FF3F}'                // Fullwidth low line
+        | '\u{FF5B}'..='\u{FF60}'   // Fullwidth curly brackets, vertical line, tilde, white parens
+        | '\u{FF61}'..='\u{FFBE}'   // Halfwidth punctuation and katakana
+        | '\u{FFC2}'..='\u{FFC7}'   // Halfwidth Hangul letters
+        | '\u{FFCA}'..='\u{FFCF}'   // Halfwidth Hangul letters
+        | '\u{FFD2}'..='\u{FFD7}'   // Halfwidth Hangul letters
+        | '\u{FFDA}'..='\u{FFDC}'   // Halfwidth Hangul letters
+        | '\u{FFE3}'                // Fullwidth macron
+        | '\u{FFE8}'..='\u{FFEE}'   // Halfwidth forms
+    )
+}
+
+/// Whether an upright glyph has to be rotated because the font does not provide a vertical form
+/// for it.
+///
+/// Fonts provide rotated glyphs for characters with `VerticalOrientation = R`/`Tr` through the
+/// `vert` feature. If shaping with a top-to-bottom direction produced the font's default glyph
+/// for the character, no substitution took place and the layout has to rotate the glyph itself by
+/// setting it sideways.
+pub(super) fn needs_rotation_fallback(
+    font: &FontInstance,
+    glyph_id: u16,
+    c: char,
+) -> bool {
+    is_rotated_upright(c)
+        && font.ttf().glyph_index(c).is_some_and(|id| id.0 == glyph_id)
+}
+
 /// The metrics of a glyph in vertical writing mode, in the transposed
 /// coordinate system of the inline layout: The advance along the line, the
 /// offset of the glyph origin along the line and the offset of the glyph
@@ -242,6 +300,7 @@ pub(super) fn build_vertical(
 
     let size = shaped.styles.resolve(TextElem::size);
     let shift = shaped.styles.resolve(TextElem::baseline);
+    let decos = shaped.styles.get_cloned(TextElem::deco);
     let fill = shaped.styles.get_ref(TextElem::fill);
     let stroke = shaped.styles.resolve(TextElem::stroke);
     let span_offset = shaped.styles.get(TextElem::span_offset);
@@ -249,12 +308,14 @@ pub(super) fn build_vertical(
     // Sideways runs are centered on the column's axis, so their baseline is
     // offset by half the difference between ascent and descent. Upright runs
     // are rotated, so that the local frame's top-left corner ends up at the
-    // bottom-left of the run's box in the transposed frame.
+    // bottom-left of the run's box in the transposed frame. A positive shift
+    // lowers the text; in vertical writing mode, that is towards the left of
+    // the page (for both kinds of runs).
     let baseline = if shaped.sideways {
         let (ascent, descent) = shaped.measure_horizontal(engine);
         top + (ascent - descent) / 2.0 + shift
     } else {
-        thickness + shift
+        thickness
     };
 
     let mut i = 0;
@@ -353,21 +414,57 @@ pub(super) fn build_vertical(
 
         if shaped.sideways {
             let width = item.width();
-            frame.push(
-                Point::new(offset, baseline - y_offset.at(size)),
-                FrameItem::Text(item),
-            );
+            let pos = Point::new(offset, baseline - y_offset.at(size));
+            if decos.is_empty() {
+                frame.push(pos, FrameItem::Text(item));
+            } else {
+                frame.push(pos, FrameItem::Text(item.clone()));
+                // Decorations are positioned relative to the line's em box, which is centered on
+                // the column's axis (plus the shift).
+                let axis = thickness / 2.0 + shift;
+                let half = item.size / 2.0;
+                for deco in &decos {
+                    decorate_vertical(
+                        &mut frame,
+                        deco,
+                        &item,
+                        width,
+                        offset,
+                        axis - half,
+                        axis + half,
+                    );
+                }
+            }
             offset += width;
         } else {
             // The pen of an upright run sits on the central axis of the
-            // column, which is where the font's vertical origin is.
+            // column, which is where the font's vertical origin is. In the
+            // local frame, `x` is the cross axis with positive values towards
+            // the left of the page, so a positive shift (which lowers the
+            // text) moves the pen towards `-x`.
             let length =
                 item.glyphs.iter().map(|g| (-g.y_advance).at(item.size)).sum::<Abs>();
+            let pen = thickness / 2.0 - shift;
             let mut run = Frame::soft(Size::new(thickness, length));
-            run.push(
-                Point::new(thickness / 2.0 + shift, Abs::zero()),
-                FrameItem::Text(item),
-            );
+            if decos.is_empty() {
+                run.push(Point::new(pen, Abs::zero()), FrameItem::Text(item));
+            } else {
+                run.push(Point::new(pen, Abs::zero()), FrameItem::Text(item.clone()));
+                // The em box is centered on the column's axis (plus the shift).
+                let axis = thickness / 2.0 + shift;
+                let half = item.size / 2.0;
+                for deco in &decos {
+                    decorate_vertical(
+                        &mut frame,
+                        deco,
+                        &item,
+                        length,
+                        offset,
+                        axis - half,
+                        axis + half,
+                    );
+                }
+            }
             let mut group = GroupItem::new(run);
             group.transform = rotate_ccw();
             frame.push(Point::new(offset, baseline), FrameItem::Group(group));
@@ -410,6 +507,23 @@ mod tests {
         }
         for c in ['a', '1', '字', '\u{1B170}'] {
             assert!(!is_rotated_vertical(c), "{c:?} should not be forced sideways");
+        }
+    }
+
+    #[test]
+    fn test_is_rotated_upright() {
+        // Brackets, dashes, ellipses and the prolonged sound mark are rotated
+        // in vertical text.
+        for c in ['「', '」', '（', '）', '—', '…', 'ー', '《', '〈', '【', '〔'] {
+            assert!(
+                is_rotated_upright(c),
+                "{c:?} should be rotated in vertical text"
+            );
+        }
+        // Characters that are only repositioned (or not changed at all) are
+        // not rotated.
+        for c in ['。', '、', '字', 'あ', '・', 'a', '1', ' '] {
+            assert!(!is_rotated_upright(c), "{c:?} should not be rotated");
         }
     }
 

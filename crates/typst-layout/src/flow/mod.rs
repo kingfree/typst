@@ -31,7 +31,6 @@ use typst_library::routines::{Arenas, FragmentKind, Pair, RealizationKind};
 use typst_library::text::TextElem;
 use typst_library::visualize::LineElem;
 use typst_library::{Library, World};
-use typst_syntax::Span;
 use typst_utils::{LazyHash, NonZeroExt, Numeric, Protected};
 
 use self::block::{layout_multi_block, layout_single_block};
@@ -204,17 +203,10 @@ pub fn layout_flow<'a>(
     column: ColumnOptions,
     mode: FlowMode,
 ) -> SourceResult<Fragment> {
-    // In vertical writing mode, the flow is laid out in a transposed
-    // coordinate system in which the `columns` element cannot be placed side
-    // by side. Page-level columns are supported (see `pages/run.rs`).
-    if column.count.get() > 1 && shared.resolve(TextElem::dir).axis() == Axis::Y {
-        let span = children.first().map_or(Span::detached(), |(c, _)| c.span());
-        bail!(
-            span,
-            "the `columns` element is not supported in vertical writing mode; \
-             use `page(columns: ..)` instead"
-        );
-    }
+    // In vertical writing mode, the flow is laid out in a transposed coordinate system in which
+    // `x` runs along the line and `y` is the block axis. Columns are therefore stacked along `y`
+    // (see `Composer::page_contents_vertical`), which is what 段組み in vertical text needs: The
+    // first column ends up at the right of the page.
 
     // Prepare configuration that is shared across the whole flow.
     let config = configuration(shared, regions, column, mode);
@@ -262,25 +254,41 @@ fn configuration<'x>(
     Config {
         mode,
         shared,
+        vertical: shared.resolve(TextElem::dir).axis() == Axis::Y,
         columns: {
+            let vertical = shared.resolve(TextElem::dir).axis() == Axis::Y;
             let mut count = column.count.get();
-            if !regions.size.x.is_finite() {
+
+            // In vertical writing mode, the columns are stacked along the block axis (`y` in the
+            // transposed coordinate system), so the extent that has to be finite is `size.y`.
+            let (axis, base) = match vertical {
+                true => (regions.size.y, regions.base().y),
+                false => (regions.size.x, regions.base().x),
+            };
+            if !axis.is_finite() {
                 count = 1;
             }
 
-            let gutter = column.gutter.relative_to(regions.base().x);
-            let width = (regions.size.x - gutter * (count - 1) as f64) / count as f64;
+            let gutter = column.gutter.relative_to(base);
+            let split = (axis - gutter * (count - 1) as f64) / count as f64;
             let dir = shared.resolve(TextElem::dir);
             ColumnConfig {
                 count,
-                width,
+                // In vertical writing mode, a column spans the whole line length and is split
+                // along the block axis.
+                width: if vertical { regions.size.x } else { split },
+                extent: if vertical { split } else { regions.size.y },
                 gutter,
                 dir,
                 balanced: column.balanced,
                 separator: column.separator.map(|separator| {
                     separator
                         .set(LineElem::length, Rel::one())
-                        .set(LineElem::angle, Angle::deg(90.0))
+                        // In vertical writing mode, the separator runs along the line direction.
+                        .set(
+                            LineElem::angle,
+                            Angle::deg(if vertical { 0.0 } else { 90.0 }),
+                        )
                         .aligned(HAlignment::Center + VAlignment::Horizon)
                 }),
             }
@@ -402,6 +410,8 @@ struct Config<'x> {
     /// The styles shared by the whole flow. This is used for footnotes and line
     /// numbers.
     shared: StyleChain<'x>,
+    /// Whether the flow is laid out in vertical writing mode.
+    vertical: bool,
     /// Settings for columns.
     columns: ColumnConfig,
     /// Settings for footnotes.
@@ -426,8 +436,12 @@ struct FootnoteConfig {
 struct ColumnConfig {
     /// The number of columns.
     count: usize,
-    /// The width of each column.
+    /// The width of each column. In vertical writing mode, this is the length of a column along
+    /// the line, which spans the whole region.
     width: Abs,
+    /// The extent of each column along the block axis. Only used in vertical writing mode, where
+    /// the columns are stacked along the block axis.
+    extent: Abs,
     /// The amount of space between columns.
     gutter: Abs,
     /// The horizontal direction in which columns progress. Defined by

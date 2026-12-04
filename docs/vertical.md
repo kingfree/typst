@@ -19,7 +19,10 @@
 | 页面 | `binding` 默认 `right`（右綴じ）；`margin: (inside:, outside:)` 奇偶页镜像 |
 | 页眉 / 页脚 / 页码 | 横排，位于天头 / 地脚 |
 | 页级分栏 | `page(columns: n)` 支持：栏沿 block 轴堆叠，首栏在右 |
-| `columns()` 元素 | 竖排下不支持，会报错并提示改用 `page(columns: ..)` |
+| `columns()` 元素 | 支持：段沿 block 轴堆叠，首段在右；`separator` 沿线方向；`balanced` 可用 |
+| 行内装饰 | `underline` 在列的**右**侧、`overline` 在列的**左**侧、`strike` 穿过列轴；按行的 em 盒定位，可跨列断开；`evade` 不生效（线连续） |
+| 基线位移 | `#super` / `#sub`、`text(baseline:)` 对正立字也生效：正位移往页面左，负位移往页面右 |
+| 竖排字形回退 | 字体缺 `vert` 时，UCD `VerticalOrientation = R`/`Tr` 的字符（括号、破折号、省略号、长音符等）自动旋转 90° |
 | HTML 导出 | 竖排下直接报错（PDF / PNG / SVG 正常） |
 
 用户态的縦中横、ルビ、书籍模板见宏包
@@ -48,15 +51,18 @@ v = 块的推进方向      →   −X（向左）
 | 文件 | 改动 |
 |---|---|
 | `crates/typst-library/src/text/mod.rs` | `TextDir` 放开 `ttb`（`btt` 报错） |
-| `crates/typst-layout/src/inline/vertical.rs`（新） | 朝向判定、竖排度量、竖排成帧 |
-| `crates/typst-layout/src/inline/shaping.rs` | `ShapedText` 加 `sideways` 字段与 `is_vertical()`；按朝向切分 run；自上而下整形 |
+| `crates/typst-layout/src/inline/vertical.rs`（新） | 朝向判定、竖排度量、竖排成帧、装饰线、基线位移、竖排字形回退判定 |
+| `crates/typst-layout/src/inline/shaping.rs` | `ShapedText` 加 `sideways` 字段与 `is_vertical()`；按朝向切分 run；自上而下整形；缺 `vert` 时把需要旋转的字符改判为侧排 |
+| `crates/typst-layout/src/inline/deco.rs` | 新增 `decorate_vertical`：按行的 em 盒画装饰线（underline 右 / overline 左 / strike 穿轴） |
 | `crates/typst-layout/src/inline/mod.rs` | `Config.vertical` |
 | `crates/typst-layout/src/inline/line.rs` | 行内盒在竖排下居中于列轴；行首不再把竖排原点偏移当作 CJK–拉丁间距 |
-| `crates/typst-layout/src/flow/mod.rs` | 竖排下拒绝 `columns()` 元素 |
+| `crates/typst-layout/src/flow/mod.rs` | `Config.vertical`；`ColumnConfig` 增加 `extent`（竖排下段沿 block 轴切分） |
+| `crates/typst-layout/src/flow/compose.rs` | 新增 `page_contents_vertical`：竖排的段組み（段沿 block 轴堆叠 + 段间分隔线） |
 | `crates/typst-layout/src/pages/run.rs` | 区域转置 + `rotate_cw`；页眉页脚强制横排；页级分栏 `layout_vertical_columns` |
 | `crates/typst-html/src/document.rs` | 竖排下拒绝 HTML 导出 |
-| `tests/suite/layout/inline/vertical.typ`（新） | 7 个竖排测试 |
+| `tests/suite/layout/inline/vertical.typ`（新） | 15 个竖排测试 |
 | `tests/src/run.rs` | 测试框架：Windows 无符号链接权限时退化为复制（与竖排无关，可单独上游） |
+| `tools/vo-intersect.py` | 由 UCD `VerticalOrientation.txt` 生成 `is_rotated_upright` 的字符表 |
 
 整形细节：
 
@@ -70,11 +76,13 @@ v = 块的推进方向      →   −X（向左）
 ## 4. 限制
 
 - 竖排内的 RTL 文本（阿拉伯文、希伯来文）不做双向重排，按逻辑顺序自上而下排列。
-- 行内装饰（下划线、删除线）在竖排下不绘制。
+- 装饰线的 `evade`（避开字形墨迹）在竖排下不生效，线总是连续的。
 - 脚注、浮动体、页边行号沿 block 轴放置（页面的左缘 / 右缘），未做竖排专用版式。
 - 块的 `width` / `height`、对齐的 `x` / `y` 在转置空间里解释：
   `width` 是行内方向（沿行），`height` 是 block 方向（列厚）。
-- 标点位置完全交给字体的 `vert` 字形；台湾式「点号居中」需要字体本身提供相应字形。
+- 标点位置（、。的「右下 / 右上」与小書き仮名的位置）仍完全交给字体的 `vert` 字形；
+  字体只缺 `vert` 时会自动旋转 R/Tr 字符，但**不会**自动把 、。挪到竖排位置，
+  台湾式「点号居中」需要字体本身提供相应字形或由宏包校正。
 - 縦中横、ルビ、割注不在内核里，由宏包用 `rotate` / `stack` / `box` 组合实现。
 
 ## 5. 测试
@@ -84,7 +92,10 @@ cargo test --release -p typst-tests --test tests -- -p tests/suite/layout/inline
 cargo test --release -p typst-tests --test tests -- --no-report     # 全量回归
 ```
 
-上游 3905 项集成测试在开启竖排补丁后全部通过（横排路径零行为变化）。
+上游 3909 项集成测试在开启竖排补丁后全部通过（横排路径零行为变化）；
+竖排测试现有 15 项（基础、标点、侧排、页级分栏、`columns()`、`columns()` 分隔线、
+行内盒、装饰线、基线位移、竖排字形回退、韩文、NFD 韩文、单字符、越南语、`btt` 报错），
+全量 3913 项通过。
 
 ## 6. 与上游同步
 

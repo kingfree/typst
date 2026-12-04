@@ -9,6 +9,95 @@ use typst_syntax::Span;
 
 use crate::shapes::styled_rect;
 
+/// Add line decorations to a run in vertical writing mode.
+///
+/// In vertical writing mode, decorations are positioned relative to the *line's* em box rather
+/// than the run's baseline: The line is drawn in the run's transposed frame along the line
+/// direction at a cross-axis position derived from the em box. `x` is the start of the run along
+/// the line and `width` its length; `em_top` is the cross-axis position of the em box's side
+/// towards the right of the page and `em_bottom` the side towards the left.
+///
+/// Underlines are drawn on the right of the column and overlines on the left, which is where
+/// vertical text puts them (JIS X 4051, CLReq). The distance from the em box edge is the same as in
+/// horizontal mode: An underline sits `|position| - |descender|` outside the em box's bottom edge,
+/// an overline `position - ascender` outside its top edge. A user-provided `offset` is measured
+/// from the corresponding em box edge; for a strikethrough it is measured from the column's axis
+/// towards the left of the page.
+///
+/// This is used for both upright and sideways runs, so that the decoration does not jump when a
+/// run switches orientation. `evade` is not supported in vertical writing mode: The line is always
+/// drawn continuously.
+pub fn decorate_vertical(
+    frame: &mut Frame,
+    deco: &Decoration,
+    text: &TextItem,
+    width: Abs,
+    x: Abs,
+    em_top: Abs,
+    em_bottom: Abs,
+) {
+    let font_metrics = text.font.metrics();
+
+    if let DecoLine::Highlight { fill, stroke, radius, .. } = &deco.line {
+        let size = Size::new(width + 2.0 * deco.extent, em_bottom - em_top);
+        let sides = styled_rect(size, radius, fill.clone(), stroke);
+        let origin = Point::new(x - deco.extent, em_top);
+        frame.prepend_multiple(
+            sides
+                .into_iter()
+                .map(|shape| (origin, FrameItem::Shape(shape, Span::detached()))),
+        );
+        return;
+    }
+
+    let (stroke, metrics, offset, background) = match &deco.line {
+        DecoLine::Strikethrough { stroke, offset, background } => {
+            (stroke, font_metrics.strikethrough, offset, *background)
+        }
+        DecoLine::Overline { stroke, offset, background, .. } => {
+            (stroke, font_metrics.overline, offset, *background)
+        }
+        DecoLine::Underline { stroke, offset, background, .. } => {
+            (stroke, font_metrics.underline, offset, *background)
+        }
+        DecoLine::Highlight { .. } => return,
+    };
+
+    let stroke = stroke.clone().unwrap_or(FixedStroke::from_pair(
+        text.fill.as_decoration(),
+        metrics.thickness.at(text.size),
+    ));
+
+    let y = match &deco.line {
+        DecoLine::Underline { .. } => {
+            let d = offset.unwrap_or_else(|| {
+                (-metrics.position.at(text.size)) + font_metrics.descender.at(text.size)
+            });
+            em_top - d
+        }
+        DecoLine::Overline { .. } => {
+            let d = offset.unwrap_or_else(|| {
+                metrics.position.at(text.size) - font_metrics.ascender.at(text.size)
+            });
+            em_bottom + d
+        }
+        DecoLine::Strikethrough { .. } => {
+            (em_top + em_bottom) / 2.0 + offset.unwrap_or(Abs::zero())
+        }
+        DecoLine::Highlight { .. } => return,
+    };
+
+    let start = x - deco.extent;
+    let end = x + width + deco.extent;
+    let shape = Geometry::Line(Point::new(end - start, Abs::zero())).stroked(stroke);
+    let origin = Point::new(start, y);
+    if background {
+        frame.prepend(origin, FrameItem::Shape(shape, Span::detached()));
+    } else {
+        frame.push(origin, FrameItem::Shape(shape, Span::detached()));
+    }
+}
+
 /// Add line decorations to a single run of shaped text.
 pub fn decorate(
     frame: &mut Frame,

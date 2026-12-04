@@ -31,10 +31,56 @@
 吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。
 
 --- vertical-columns paged ---
-// The `columns` element is not supported in vertical writing mode.
-#set text(dir: ttb)
-// Error: 13-14 the `columns` element is not supported in vertical writing mode; use `page(columns: ..)` instead
-#columns(2)[x]
+// The `columns` element stacks columns along the block axis: The first column
+// is on the right. A separator runs along the line direction.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt, justify: true)
+#columns(2, gutter: 4pt)[
+  吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。
+]
+
+--- vertical-columns-separator paged ---
+// A column separator runs along the line direction between the columns.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt, justify: true)
+#columns(2, gutter: 6pt, separator: line(stroke: 0.4pt))[
+  吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。
+]
+
+--- vertical-decoration paged ---
+// Line decorations are drawn along the line direction. Underlines are on the
+// right of the column and overlines on the left, mirroring their placement in
+// horizontal writing mode. Strikethroughs run through the column's axis.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt)
+#underline[漢字]と#overline[漢字]と#strike[漢字]
+
+#underline[Latin]と#strike[abc]と#overline[xyz]
+
+--- vertical-shift paged ---
+// A baseline shift moves upright and sideways runs towards the left of the page
+// (positive) or the right (negative), which is what superscripts and
+// subscripts need in vertical writing mode.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt)
+漢字#super[2]と漢字#sub[2]
+
+x#super[2]とx#sub[2]
+
+--- vertical-vert-fallback paged ---
+// Characters whose glyphs are rotated in vertical writing mode (UCD
+// `VerticalOrientation = R`/`Tr`) are set sideways if the font does not provide
+// a vertical form for them, so that the page-level rotation rotates them by 90°
+// clockwise. Here the `vert` feature is disabled, which removes the vertical
+// form of the prolonged sound mark.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb, features: (vert: 0))
+#set par(leading: 5pt)
+「引用」（括弧）——……ー
 
 --- vertical-box paged ---
 // Inline boxes are rotated by 90° clockwise and centered on the column's axis.

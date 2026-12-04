@@ -231,6 +231,11 @@ impl<'a, 'b> Composer<'a, 'b, '_, '_> {
             return self.column(locator, regions).map(|(frame, ..)| frame);
         }
 
+        // In vertical writing mode, the columns are stacked along the block axis.
+        if self.config.vertical {
+            return self.page_contents_vertical(locator, regions);
+        }
+
         // Create a backlog for multi-column layout.
         let column_height = regions.size.y;
         let backlog: Vec<_> = std::iter::once(&column_height)
@@ -322,6 +327,114 @@ impl<'a, 'b> Composer<'a, 'b, '_, '_> {
         // Column balancing with re-layout
         if self.config.columns.balanced && self.work.done() {
             let height = total_used_height / self.config.columns.count as f64;
+            if self.column_balancing_height.is_none_or(|h| h < height) {
+                self.column_balancing_height = Some(height);
+                return Err(RelayoutStop::Relayout(ParentScope));
+            }
+        }
+
+        Ok(output)
+    }
+
+    /// Lay out the inner contents of a container/page in vertical writing mode with multiple
+    /// columns (段組み).
+    ///
+    /// In the transposed coordinate system of vertical writing mode, `x` runs along the line and
+    /// `y` is the block axis. The columns are therefore regions of the flow that are stacked along
+    /// `y`; the first column ends up at the right of the page. Each column spans the whole line
+    /// length.
+    fn page_contents_vertical(
+        &mut self,
+        locator: Locator,
+        regions: Regions,
+    ) -> Result<Frame, RelayoutStop<ParentScope>> {
+        let count = self.config.columns.count;
+        let gutter = self.config.columns.gutter;
+
+        // Create a backlog for multi-column layout. Each region of the outer flow is split into
+        // `count` columns.
+        let split = |h: Abs| (h - gutter * (count - 1) as f64) / count as f64;
+        let backlog: Vec<_> = std::iter::once(regions.size.y)
+            .chain(regions.backlog.iter().copied())
+            .flat_map(|h| std::iter::repeat_n(split(h), count))
+            .skip(1)
+            .collect();
+
+        // Subregions for column layout.
+        let mut inner = Regions {
+            size: Size::new(self.config.columns.width, self.config.columns.extent),
+            backlog: &backlog,
+            expand: Axes::new(regions.expand.x, regions.expand.y),
+            full: self.config.columns.extent,
+            last: regions.last.map(split),
+        };
+
+        // The size of the merged frame hosting multiple columns.
+        let size = Size::new(
+            regions.size.x,
+            if regions.expand.y { regions.size.y } else { Abs::zero() },
+        );
+
+        let mut output = Frame::hard(size);
+        let mut offset = Abs::zero();
+        let mut locator = locator.split();
+        let mut total_used_height = Abs::zero();
+        let mut last_column_length = None;
+
+        // Lay out the columns and stitch them together.
+        for i in 0..count {
+            self.column = i;
+            let (frame, used_height, _) = self.column(locator.next(&()), inner)?;
+            total_used_height += used_height;
+
+            let length = frame.width();
+            let thickness = frame.height();
+
+            // Column separator between this and the previous column. In vertical writing mode,
+            // it runs along the line direction.
+            if let Some(separator) = &self.config.columns.separator
+                && let Some(last_length) = last_column_length
+                && !length.min(last_length).is_zero()
+            {
+                let mid = offset + 0.5 * gutter;
+                let separator_length = length.max(last_length);
+                let separator = layout_column_separator(
+                    self.engine,
+                    separator,
+                    self.config,
+                    Size::new(separator_length, gutter),
+                )?;
+                output.prepend_frame(
+                    // Prepend so it's behind both adjacent columns.
+                    Point::new(Abs::zero(), mid - 0.5 * separator.height()),
+                    separator,
+                );
+            }
+            last_column_length = Some(length);
+            if i > 0 {
+                offset += gutter;
+            }
+
+            // During distribution, the baseline of the region is set to the
+            // baseline of the first frame - e.g., the first paragraph line.
+            // However, this does not propagate outwards unless we also update
+            // the baseline of the column that region is in.
+            if i == 0 && frame.has_baseline() {
+                output.set_baseline(frame.baseline());
+            }
+
+            output.push_frame(Point::with_y(offset), frame);
+            offset += thickness;
+            inner.next();
+        }
+
+        if !regions.expand.y {
+            output.size_mut().y = offset;
+        }
+
+        // Column balancing with re-layout
+        if self.config.columns.balanced && self.work.done() {
+            let height = total_used_height / count as f64;
             if self.column_balancing_height.is_none_or(|h| h < height) {
                 self.column_balancing_height = Some(height);
                 return Err(RelayoutStop::Relayout(ParentScope));

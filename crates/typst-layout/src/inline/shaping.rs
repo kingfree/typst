@@ -498,7 +498,7 @@ impl<'a> ShapedText<'a> {
     ///
     /// In vertical writing mode, the inline layout still works in a transposed
     /// coordinate system in which `x` runs along the line (downwards on the
-    /// page) and `y` is the cross axis (positive towards the right of the
+    /// page) and `y` is the cross axis (positive towards the left of the
     /// page). Only when the frame is built is the result rotated into place.
     pub fn is_vertical(&self) -> bool {
         self.styles.resolve(TextElem::dir).axis() == Axis::Y
@@ -793,6 +793,66 @@ pub fn shape_range<'a>(
             region,
             sideways,
         );
+
+        // Characters that are rotated by 90° in vertical text (brackets,
+        // dashes, ellipses, the prolonged sound mark, …) rely on the font's
+        // `vert` feature. If the font does not provide a rotated glyph, we set
+        // the characters sideways instead: The page-level rotation then turns
+        // them by 90° clockwise, which is exactly what vertical text needs.
+        if vertical && !sideways {
+            let mut segments = vec![];
+            let mut cursor = range.start;
+            let mut fallback: Option<usize> = None;
+            for glyph in shaped.glyphs.iter() {
+                let needs = vertical::needs_rotation_fallback(
+                    &glyph.font,
+                    glyph.glyph_id,
+                    glyph.c,
+                );
+                match (fallback, needs) {
+                    (None, true) => {
+                        let start = glyph.range.start.max(cursor);
+                        if cursor < start {
+                            segments.push((cursor, start, false));
+                        }
+                        fallback = Some(start);
+                    }
+                    (Some(start), false) => {
+                        let end = glyph.range.start.max(start);
+                        segments.push((start, end, true));
+                        cursor = end;
+                        fallback = None;
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(start) = fallback {
+                segments.push((start, range.end, true));
+                cursor = range.end;
+            }
+            if cursor < range.end {
+                segments.push((cursor, range.end, false));
+            }
+
+            // Only re-shape if there is something to rotate.
+            if segments.iter().any(|&(_, _, side)| side) {
+                for (start, end, side) in segments {
+                    let shaped = shape(
+                        engine,
+                        start,
+                        &text[start..end],
+                        styles,
+                        dir,
+                        lang,
+                        region,
+                        side,
+                    );
+                    items.push((start..end, Item::Text(shaped)));
+                }
+                return;
+            }
+        }
+
         items.push((range, Item::Text(shaped)));
     };
 
