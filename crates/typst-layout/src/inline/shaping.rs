@@ -1425,6 +1425,12 @@ fn calculate_adjustability(ctx: &mut ShapingContext, lang: Lang, region: Option<
         glyph.adjustability = glyph.base_adjustability(style, &limits, stretchable);
     }
 
+    // Languages without CJK punctuation rules keep the natural width of their
+    // punctuation; no consecutive punctuation adjustment.
+    if matches!(style, CjkPunctStyle::None) {
+        return;
+    }
+
     let mut glyphs = ctx.glyphs.iter_mut().peekable();
     while let Some(glyph) = glyphs.next() {
         // CNS style needs not further adjustment.
@@ -1503,12 +1509,18 @@ pub enum CjkPunctStyle {
     Cns,
     /// Standard JIS X 4051, used in Japan.
     Jis,
+    /// No CJK punctuation adjustment. Korean and Vietnamese use Western
+    /// punctuation by default and have no compression rules of their own, so
+    /// their fullwidth punctuation keeps its natural width. Brackets still
+    /// behave as opening/closing punctuation.
+    None,
 }
 
 pub fn cjk_punct_style(lang: Lang, region: Option<Region>) -> CjkPunctStyle {
     match (lang, region.as_ref().map(Region::as_str)) {
         (Lang::CHINESE, Some("TW" | "HK")) => CjkPunctStyle::Cns,
         (Lang::JAPANESE, _) => CjkPunctStyle::Jis,
+        (Lang::KOREAN | Lang::VIETNAMESE, _) => CjkPunctStyle::None,
         // zh-CN, zh-SG, zh-MY use GB-style punctuation,
         _ => CjkPunctStyle::Gb,
     }

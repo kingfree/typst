@@ -44,13 +44,16 @@ pub(super) fn is_upright(c: char) -> bool {
         | '\u{3000}'..='\u{303F}' // CJK symbols and punctuation
         | '\u{3040}'..='\u{30FF}' // Hiragana and Katakana
         | '\u{3100}'..='\u{312F}' // Bopomofo
+        | '\u{1100}'..='\u{11FF}' // Hangul Jamo (conjoining)
         | '\u{3130}'..='\u{318F}' // Hangul compatibility jamo
         | '\u{3190}'..='\u{31FF}' // Kanbun, enclosed CJK, kana extensions
         | '\u{3200}'..='\u{33FF}' // Enclosed CJK, CJK compatibility
         | '\u{3400}'..='\u{4DBF}' // CJK unified ideographs extension A
         | '\u{4E00}'..='\u{9FFF}' // CJK unified ideographs
         | '\u{A000}'..='\u{A4CF}' // Yi
+        | '\u{A960}'..='\u{A97F}' // Hangul Jamo Extended-A
         | '\u{AC00}'..='\u{D7AF}' // Hangul syllables
+        | '\u{D7B0}'..='\u{D7FF}' // Hangul Jamo Extended-B
         | '\u{F900}'..='\u{FAFF}' // CJK compatibility ideographs
         | '\u{FE10}'..='\u{FE1F}' // Vertical forms
         | '\u{FE30}'..='\u{FE4F}' // CJK compatibility forms

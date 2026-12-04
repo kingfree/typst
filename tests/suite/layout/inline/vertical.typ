@@ -43,6 +43,22 @@
 #set par(leading: 5pt)
 前#box(fill: aqua, inset: 2pt)[箱]後
 
+--- vertical-korean paged ---
+// Korean: Hangul and Hanja are upright, CJK brackets use the font's vertical
+// forms, Latin words are sideways. Fullwidth punctuation keeps its natural
+// width (Korean has no CJK punctuation compression rules).
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK KR", lang: "ko", size: 10pt, dir: ttb)
+#set par(leading: 5pt, justify: true)
+한국어 문장입니다. 「인용」과 (괄호), 1905년.
+
+--- vertical-korean-jamo paged ---
+// Conjoining jamo (NFD Hangul) are upright and composed by the shaper.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK KR", lang: "ko", size: 10pt, dir: ttb)
+#set par(leading: 5pt)
+"\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}"
+
 --- vertical-btt eval ---
 // Bottom-to-top text is not supported.
 // Error: 16-19 bottom-to-top text direction is not supported

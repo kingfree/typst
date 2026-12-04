@@ -2014,6 +2014,8 @@ b5d99fa7c67548ebaecd08a9ec1d6e38 transform-skew-both-axes
 42b40f7520388ae5818c470a10d220aa underline-stroke-folding
 a54051074754001433a20d03fbdd9a48 vertical-basic
 4cb0a5040550791503639e99ba48ad45 vertical-box
+c1c1946d1a8fa03516300a4f0ebc7c81 vertical-korean
+032f3c9d2bdcea46bacd34def67ac004 vertical-korean-jamo
 ac32235e3035df397db30519161a25a7 vertical-page-columns
 926ee45045199b707ea876c1524975ad vertical-punctuation
 134419e78d5162c2c85a57cc63bb01ea vertical-sideways
