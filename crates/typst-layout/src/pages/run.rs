@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use comemo::{Track, Tracked, TrackedMut};
 use typst_library::diag::SourceResult;
 use typst_library::engine::{Engine, Route, Sink, Traced};
@@ -6,18 +8,19 @@ use typst_library::foundations::{
 };
 use typst_library::introspection::{
     Counter, CounterDisplayElem, CounterKey, Introspector, Locator, LocatorLink,
+    SplitLocator,
 };
 use typst_library::layout::{
-    Abs, AlignElem, Alignment, Axes, Binding, ColumnsElem, Dir, Frame, HAlignment,
-    Length, OuterVAlignment, PageElem, Paper, Region, Regions, Rel, Sides, Size,
-    VAlignment,
+    Abs, AlignElem, Alignment, Axes, Binding, ColumnsElem, Dir, Fragment, Frame, FrameItem,
+    GroupItem, HAlignment, Length, OuterVAlignment, PageElem, Paper, Point, Ratio, Region,
+    Regions, Rel, Sides, Size, Transform, VAlignment,
 };
 use typst_library::model::{ArtifactKind, Numbering};
 use typst_library::routines::Pair;
-use typst_library::text::{LocalName, TextElem};
+use typst_library::text::{LocalName, TextDir, TextElem};
 use typst_library::visualize::Paint;
 use typst_library::{Library, World};
-use typst_utils::{LazyHash, Numeric, Protected};
+use typst_utils::{LazyHash, NonZeroExt, Numeric, Protected};
 
 use crate::flow::{ColumnOptions, FlowMode, layout_flow};
 
@@ -185,26 +188,52 @@ fn layout_page_run_impl(
     };
 
     // Layout the children.
+    //
+    // In vertical writing mode, the flow is laid out in a transposed coordinate
+    // system in which the inline axis runs along `x` and the block axis along
+    // `y`. The resulting frames are rotated by 90° clockwise below.
+    let vertical = matches!(styles.resolve(TextElem::dir), Dir::TTB | Dir::BTT);
     let area = size - margin.sum_by_axis();
-    let fragment = layout_flow(
-        &mut engine,
-        children,
-        &mut locator,
-        styles,
-        Regions::repeat(area, area.map(Abs::is_finite)),
-        ColumnOptions {
-            count: styles.get(PageElem::columns),
-            balanced: styles.get(ColumnsElem::balanced),
-            gutter: styles.get(ColumnsElem::gutter).resolve(styles),
-            separator: styles.get_cloned(ColumnsElem::separator),
-        },
-        FlowMode::Root,
-    )?;
+    let flow_area = if vertical { Size::new(area.y, area.x) } else { area };
+    let columns = styles.get(PageElem::columns);
+    let gutter = styles.get(ColumnsElem::gutter).resolve(styles);
+    let fragment = if vertical && columns.get() > 1 {
+        layout_vertical_columns(
+            &mut engine,
+            children,
+            &mut locator,
+            styles,
+            flow_area,
+            columns,
+            gutter.relative_to(flow_area.y),
+        )?
+    } else {
+        layout_flow(
+            &mut engine,
+            children,
+            &mut locator,
+            styles,
+            Regions::repeat(flow_area, flow_area.map(Abs::is_finite)),
+            ColumnOptions {
+                count: columns,
+                balanced: styles.get(ColumnsElem::balanced),
+                gutter,
+                separator: styles.get_cloned(ColumnsElem::separator),
+            },
+            FlowMode::Root,
+        )?
+    };
 
     // Layouts a single marginal.
     let mut layout_marginal = |content: &Option<Content>, area, align| {
         let Some(content) = content else { return Ok(None) };
-        let aligned = content.clone().set(AlignElem::alignment, align);
+        let mut aligned = content.clone().set(AlignElem::alignment, align);
+        if vertical {
+            // Marginals are laid out horizontally, even in vertical writing
+            // mode. This matches the usual placement of running heads and
+            // page numbers in vertical books.
+            aligned = aligned.set(TextElem::dir, TextDir(Smart::Custom(Dir::LTR)));
+        }
         crate::layout_frame(
             &mut engine,
             &aligned,
@@ -223,6 +252,7 @@ fn layout_page_run_impl(
     let background = background.clone().map(|b| b.artifact(ArtifactKind::Background));
 
     for inner in fragment {
+        let inner = if vertical { rotate_cw(inner) } else { inner };
         let header_size = Size::new(inner.width(), margin.top - header_ascent);
         let footer_size = Size::new(inner.width(), margin.bottom - footer_descent);
         let full_size = inner.size() + margin.sum_by_axis() + bleed.sum_by_axis();
@@ -245,4 +275,88 @@ fn layout_page_run_impl(
     }
 
     Ok(layouted)
+}
+
+/// Lays out the page's contents in vertical writing mode with multiple
+/// columns.
+///
+/// The page's block extent is split into `count` columns of equal extent which
+/// are filled one after another. In the transposed coordinate system, the
+/// columns are the regions of the flow, stacked along `y`. The first column
+/// ends up at the right of the page.
+fn layout_vertical_columns<'a>(
+    engine: &mut Engine,
+    children: &[Pair<'a>],
+    locator: &mut SplitLocator<'a>,
+    styles: StyleChain<'a>,
+    area: Size,
+    count: NonZeroUsize,
+    gutter: Abs,
+) -> SourceResult<Fragment> {
+    let n = count.get();
+    let extent = (area.y - gutter * (n - 1) as f64) / n as f64;
+    let backlog = vec![extent; n - 1];
+    let regions = Regions {
+        size: Size::new(area.x, extent),
+        expand: Axes::new(area.x.is_finite(), true),
+        full: extent,
+        backlog: &backlog,
+        last: Some(extent),
+    };
+
+    let fragment = layout_flow(
+        engine,
+        children,
+        locator,
+        styles,
+        regions,
+        ColumnOptions {
+            count: NonZeroUsize::ONE,
+            balanced: false,
+            gutter: Rel::zero(),
+            separator: None,
+        },
+        FlowMode::Root,
+    )?;
+
+    // Stack the columns into pages.
+    let mut pages = vec![];
+    let mut columns = fragment.into_frames().into_iter();
+    while let Some(first) = columns.next() {
+        let mut page = Frame::hard(area);
+        let mut offset = Abs::zero();
+        page.push_frame(Point::with_y(offset), first);
+        offset += extent;
+        for _ in 1..n {
+            let Some(column) = columns.next() else { break };
+            offset += gutter;
+            page.push_frame(Point::with_y(offset), column);
+            offset += extent;
+        }
+        pages.push(page);
+    }
+
+    Ok(Fragment::frames(pages))
+}
+
+/// Rotates a frame by 90° clockwise, swapping its width and height.
+///
+/// This is used in vertical writing mode: The flow is laid out in a transposed
+/// coordinate system in which the inline axis runs along `x` and the block
+/// axis along `y`. Rotating the resulting frame makes the lines run from top
+/// to bottom and progress from right to left.
+fn rotate_cw(frame: Frame) -> Frame {
+    let size = frame.size();
+    let mut output = Frame::hard(Size::new(size.y, size.x));
+    let mut group = GroupItem::new(frame);
+    group.transform = Transform {
+        sx: Ratio::zero(),
+        ky: Ratio::one(),
+        kx: Ratio::new(-1.0),
+        sy: Ratio::zero(),
+        tx: size.y,
+        ty: Abs::zero(),
+    };
+    output.push(Point::zero(), FrameItem::Group(group));
+    output
 }

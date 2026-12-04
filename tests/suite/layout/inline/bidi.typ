@@ -65,11 +65,6 @@ Lריווח #h(1cm) R
 #show raw: set text(dir:rtl)
 לתכנת בעברית `אם א == ב:`
 
---- bidi-vertical eval ---
-// Test setting a vertical direction.
-// Error: 16-19 text direction must be horizontal
-#set text(dir: ttb)
-
 --- issue-1373-bidi-tofus paged ---
 // Test that shaping missing characters in both left-to-right and
 // right-to-left directions does not cause a crash.

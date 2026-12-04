@@ -21,7 +21,7 @@ use typst_library::introspection::{
     Introspector, Location, Locator, LocatorLink, SplitLocator, Tag,
 };
 use typst_library::layout::{
-    Abs, Angle, ColumnsElem, Dir, Em, Fragment, Frame, HAlignment, PageElem, Region,
+    Abs, Angle, Axis, ColumnsElem, Dir, Em, Fragment, Frame, HAlignment, PageElem, Region,
     Regions, Rel, Size, VAlignment,
 };
 use typst_library::model::{
@@ -31,6 +31,7 @@ use typst_library::routines::{Arenas, FragmentKind, Pair, RealizationKind};
 use typst_library::text::TextElem;
 use typst_library::visualize::LineElem;
 use typst_library::{Library, World};
+use typst_syntax::Span;
 use typst_utils::{LazyHash, NonZeroExt, Numeric, Protected};
 
 use self::block::{layout_multi_block, layout_single_block};
@@ -203,6 +204,18 @@ pub fn layout_flow<'a>(
     column: ColumnOptions,
     mode: FlowMode,
 ) -> SourceResult<Fragment> {
+    // In vertical writing mode, the flow is laid out in a transposed
+    // coordinate system in which the `columns` element cannot be placed side
+    // by side. Page-level columns are supported (see `pages/run.rs`).
+    if column.count.get() > 1 && shared.resolve(TextElem::dir).axis() == Axis::Y {
+        let span = children.first().map_or(Span::detached(), |(c, _)| c.span());
+        bail!(
+            span,
+            "the `columns` element is not supported in vertical writing mode; \
+             use `page(columns: ..)` instead"
+        );
+    }
+
     // Prepare configuration that is shared across the whole flow.
     let config = configuration(shared, regions, column, mode);
 

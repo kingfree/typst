@@ -372,6 +372,7 @@ fn adjust_cj_at_line_start(p: &Preparation, items: &mut Items) {
         let shrink = glyph.shrinkability().0;
         glyph.shrink_left(shrink);
     } else if p.config.cjk_latin_spacing
+        && !shaped.is_vertical()
         && glyph.is_cj_script()
         && glyph.x_offset > Em::zero()
     {
@@ -592,7 +593,12 @@ pub fn commit<'l>(
     let mut frames = vec![];
     let mut frame_index = 0;
     for &(idx, ref item) in line.items.iter_indexed() {
-        let mut push = |offset: &mut Abs, frame: Frame, idx: LogicalIndex| {
+        let mut push = |offset: &mut Abs, mut frame: Frame, idx: LogicalIndex| {
+            // In vertical writing mode, inline boxes are centered on the
+            // column's axis unless they specify a baseline themselves.
+            if p.config.vertical && !frame.has_baseline() {
+                frame.set_baseline(frame.height() / 2.0);
+            }
             let width = frame.width();
             top.set_max(frame.baseline());
             bottom.set_max(frame.size().y - frame.baseline());

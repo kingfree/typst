@@ -8,8 +8,10 @@ use typst_library::introspection::{
     Introspector, Locator, LocatorLink, QueryIntrospection,
 };
 use typst_library::math::EquationElem;
+use typst_library::layout::Axis;
 use typst_library::model::{DocumentInfo, FootnoteContainer, FootnoteMarker};
 use typst_library::routines::{Arenas, RealizationKind};
+use typst_library::text::TextElem;
 use typst_library::{Library, World};
 use typst_syntax::{Span, Spanned};
 use typst_utils::{LazyHash, Protected};
@@ -155,6 +157,13 @@ fn html_document_common(
     // document level.
     let styles = styles.to_map().outside();
     let styles = StyleChain::new(&styles);
+
+    // Vertical writing mode is not supported by HTML export. The frame-based
+    // backends (PDF, PNG, SVG) handle it.
+    if styles.resolve(TextElem::dir).axis() == Axis::Y {
+        bail!(content.span(), "HTML export does not support vertical writing mode");
+    }
+
     let arenas = Arenas::default();
 
     let mut info = DocumentInfo::default();

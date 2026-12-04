@@ -2003,4 +2003,9 @@ e32d85331a6c4dff9620a3eb6e282a2b trim-weak-space-line-beginning
 4311737a0624a61d849dfce4acd7c2bd underline-background
 abf98f030b9cc97dc81d075902b9be71 underline-overline-strike
 4ab4c41007ef9353d9ad6fac2bf1b2c8 underline-stroke-folding
+6c63e85767bbd79a4fd721d666d4ec39 vertical-basic
+4e3c90a591f81d42454a91a00eae05b3 vertical-box
+2a23ce86bf1d1f9c142cd24652c574f7 vertical-page-columns
+599858af4520c8d413fa817a2da69ce5 vertical-punctuation
+8e2d6c3adbda4879a0bd527f63d3e8b3 vertical-sideways
 7bfad4ad0b834cb8f02d003e75bbad6c while-loop-basic

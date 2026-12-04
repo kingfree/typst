@@ -7,6 +7,7 @@ mod line;
 mod linebreak;
 mod prepare;
 mod shaping;
+mod vertical;
 
 use std::sync::Arc;
 
@@ -21,7 +22,7 @@ use typst_library::engine::{Engine, Route, Sink, Traced};
 use typst_library::foundations::{Packed, Smart, StyleChain};
 use typst_library::introspection::{Introspector, Locator, LocatorLink, SplitLocator};
 use typst_library::layout::{
-    Abs, AlignElem, Dir, FixedAlignment, Fragment, HideElem, Size,
+    Abs, AlignElem, Axis, Dir, FixedAlignment, Fragment, HideElem, Size,
 };
 use typst_library::model::{
     EnumElem, FirstLineIndent, JustificationLimits, Linebreaks, LinkElem, Linkage,
@@ -191,6 +192,11 @@ fn configuration(
     let justify = base.justify;
     let font_size = shared.resolve(TextElem::size);
     let dir = shared.resolve(TextElem::dir);
+    let vertical = dir.axis() == Axis::Y;
+    // In vertical writing mode, the inline layout runs in a transposed
+    // coordinate system in which `x` runs along the line. The dominant
+    // direction for BiDi purposes is always left-to-right.
+    let dir = if vertical { Dir::LTR } else { dir };
     let link = shared.get_cloned(LinkElem::current);
     let hidden = shared.get(HideElem::hidden);
 
@@ -238,6 +244,7 @@ fn configuration(
         align: shared.get(AlignElem::alignment).fix(dir).x,
         font_size,
         dir,
+        vertical,
         hyphenate: shared_get(children, shared, |s| s.get(TextElem::hyphenate))
             .map(|uniform| uniform.unwrap_or(justify)),
         lang: shared_get(children, shared, |s| s.get(TextElem::lang)),
@@ -293,6 +300,8 @@ struct Config {
     font_size: Abs,
     /// The dominant direction.
     dir: Dir,
+    /// Whether the text is laid out in vertical writing mode.
+    vertical: bool,
     /// A uniform hyphenation setting (only `Some(_)` if it's the same for all
     /// children, otherwise `None`).
     hyphenate: Option<bool>,

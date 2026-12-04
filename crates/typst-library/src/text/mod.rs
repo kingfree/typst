@@ -48,7 +48,7 @@ use crate::foundations::{
     NoneValue, Packed, PlainText, Regex, Repr, Resolve, Scope, Set, Smart, Str,
     StyleChain, cast, dict, elem,
 };
-use crate::layout::{Abs, Axis, Dir, Em, Length, Ratio, Rel};
+use crate::layout::{Abs, Dir, Em, Length, Ratio, Rel};
 use crate::math::{EquationElem, MathSize};
 use crate::visualize::{Color, Paint, RelativeTo, Stroke};
 
@@ -519,6 +519,10 @@ pub struct TextElem {
     /// - `{auto}`: Automatically infer the direction from the `lang` property.
     /// - `{ltr}`: Layout text from left to right.
     /// - `{rtl}`: Layout text from right to left.
+    /// - `{ttb}`: Vertical writing mode. Lines run from top to bottom and
+    ///   progress from right to left. Glyphs are set upright using the font's
+    ///   vertical alternates (`vert`); Latin words and numbers of two or more
+    ///   characters are rotated sideways by 90°.
     ///
     /// When writing in right-to-left scripts like Arabic or Hebrew, you should
     /// set the @text.lang[text language] or direction. While individual runs of
@@ -1278,8 +1282,10 @@ cast! {
     TextDir,
     self => self.0.into_value(),
     v: Smart<Dir> => {
-        if v.is_custom_and(|dir| dir.axis() == Axis::Y) {
-            bail!("text direction must be horizontal");
+        // Vertical writing mode (`ttb`) is supported by the layout engine:
+        // Lines run top-to-bottom and progress from right to left.
+        if v.is_custom_and(|dir| dir == Dir::BTT) {
+            bail!("bottom-to-top text direction is not supported");
         }
         Self(v)
     },

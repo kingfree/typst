@@ -6,12 +6,12 @@ use std::sync::Arc;
 use az::SaturatingAs;
 use comemo::Tracked;
 use rustybuzz::{BufferFlags, Feature, ShapePlan, UnicodeBuffer};
-use ttf_parser::Tag;
 use ttf_parser::gsub::SubstitutionSubtable;
+use ttf_parser::Tag;
 use typst_library::World;
 use typst_library::engine::Engine;
 use typst_library::foundations::{Regex, Smart, StyleChain};
-use typst_library::layout::{Abs, Dir, Em, Frame, FrameItem, Point, Rel, Size};
+use typst_library::layout::{Abs, Axis, Dir, Em, Frame, FrameItem, Point, Rel, Size};
 use typst_library::model::{JustificationLimits, ParElem};
 use typst_library::text::{
     FontFamily, FontInstance, FontVariant, FontVariations, Glyph, Lang, Region,
@@ -22,6 +22,7 @@ use typst_utils::{Numeric, SliceExt};
 use unicode_bidi::{BidiInfo, Level as BidiLevel};
 use unicode_script::{Script, UnicodeScript};
 
+use super::vertical::{self, Orientation, orientation_at, vertical_metrics};
 use super::{Item, Range, SpanMapper, decorate};
 use crate::modifiers::FrameModifyText;
 
@@ -43,6 +44,13 @@ pub struct ShapedText<'a> {
     pub text: &'a str,
     /// The text direction.
     pub dir: Dir,
+    /// Whether the text is rotated sideways within vertical writing mode.
+    ///
+    /// Sideways text is shaped horizontally and placed as a regular horizontal
+    /// run in the transposed frame. The page-level rotation then turns it by
+    /// 90° clockwise, as required for Latin words and numbers in vertical
+    /// text.
+    pub sideways: bool,
     /// The text language.
     pub lang: Lang,
     /// The text region.
@@ -111,6 +119,12 @@ impl<'a> Glyphs<'a> {
     /// Accesses all glyphs, not just the untrimmed ones.
     pub fn all(&self) -> &[ShapedGlyph] {
         self.inner.as_ref()
+    }
+
+    /// Whether the glyph with the given index in [`all`](Self::all) is kept
+    /// (i.e. not trimmed).
+    pub(super) fn is_kept(&self, i: usize) -> bool {
+        self.kept.contains(&i)
     }
 
     /// Whether this contains neither kept nor trimmed glyphs.
@@ -330,6 +344,16 @@ impl<'a> ShapedText<'a> {
         justification_ratio: f64,
         extra_justification: Abs,
     ) -> Frame {
+        if self.is_vertical() {
+            return vertical::build_vertical(
+                self,
+                engine,
+                spans,
+                justification_ratio,
+                extra_justification,
+            );
+        }
+
         let (top, bottom) = self.measure(engine);
         let size = Size::new(self.width(), top + bottom);
 
@@ -470,8 +494,28 @@ impl<'a> ShapedText<'a> {
         self.glyphs.iter().map(|g| g.x_advance.at(g.size)).sum()
     }
 
+    /// Whether the text is laid out in vertical writing mode.
+    ///
+    /// In vertical writing mode, the inline layout still works in a transposed
+    /// coordinate system in which `x` runs along the line (downwards on the
+    /// page) and `y` is the cross axis (positive towards the right of the
+    /// page). Only when the frame is built is the result rotated into place.
+    pub fn is_vertical(&self) -> bool {
+        self.styles.resolve(TextElem::dir).axis() == Axis::Y
+    }
+
     /// Measure the top and bottom extent of this text.
     pub fn measure(&self, engine: &Engine) -> (Abs, Abs) {
+        if self.is_vertical() {
+            vertical::measure_vertical(self)
+        } else {
+            self.measure_horizontal(engine)
+        }
+    }
+
+    /// Measure the top and bottom extent of this text in horizontal writing
+    /// mode.
+    pub(super) fn measure_horizontal(&self, engine: &Engine) -> (Abs, Abs) {
         let mut top = Abs::zero();
         let mut bottom = Abs::zero();
 
@@ -553,6 +597,7 @@ impl<'a> ShapedText<'a> {
                 base: text_range.start,
                 text,
                 dir: self.dir,
+                sideways: self.sideways,
                 lang: self.lang,
                 region: self.region,
                 styles: self.styles,
@@ -568,6 +613,7 @@ impl<'a> ShapedText<'a> {
                 self.dir,
                 self.lang,
                 self.region,
+                self.sideways,
             )
         }
     }
@@ -616,6 +662,7 @@ impl<'a> ShapedText<'a> {
                 base: pos,
                 text,
                 dir: base.dir,
+                sideways: base.sideways,
                 lang: base.lang,
                 region: base.region,
                 styles: base.styles,
@@ -731,20 +778,33 @@ pub fn shape_range<'a>(
     let script = styles.get(TextElem::script);
     let lang = styles.get(TextElem::lang);
     let region = styles.get(TextElem::region);
-    let mut process = |range: Range, level: BidiLevel| {
-        let dir = if level.is_ltr() { Dir::LTR } else { Dir::RTL };
-        let shaped =
-            shape(engine, range.start, &text[range.clone()], styles, dir, lang, region);
+    let vertical = styles.resolve(TextElem::dir).axis() == Axis::Y;
+    let mut process = |range: Range, level: BidiLevel, sideways: bool| {
+        // BiDi reordering is not supported within vertical text. Runs are
+        // always laid out from top to bottom in logical order.
+        let dir = if vertical || level.is_ltr() { Dir::LTR } else { Dir::RTL };
+        let shaped = shape(
+            engine,
+            range.start,
+            &text[range.clone()],
+            styles,
+            dir,
+            lang,
+            region,
+            sideways,
+        );
         items.push((range, Item::Text(shaped)));
     };
 
     let mut prev_level = BidiLevel::ltr();
     let mut prev_script = Script::Unknown;
+    let mut prev_orientation = Orientation::Horizontal;
     let mut cursor = range.start;
 
-    // Group by embedding level and script.  If the text's script is explicitly
-    // set (rather than inferred from the glyphs), we keep the script at an
-    // unchanging `Script::Unknown` so that only level changes cause breaks.
+    // Group by embedding level, script and orientation.  If the text's script
+    // is explicitly set (rather than inferred from the glyphs), we keep the
+    // script at an unchanging `Script::Unknown` so that only level changes
+    // cause breaks.
     for i in range.clone() {
         if !text.is_char_boundary(i) {
             continue;
@@ -757,20 +817,36 @@ pub fn shape_range<'a>(
             }
             Smart::Custom(_) => Script::Unknown,
         };
+        let orientation = match vertical {
+            true => orientation_at(text, i),
+            false => Orientation::Horizontal,
+        };
 
-        if level != prev_level || !is_compatible(curr_script, prev_script) {
+        if level != prev_level
+            || !is_compatible(curr_script, prev_script)
+            || orientation != prev_orientation
+        {
             if cursor < i {
-                process(cursor..i, prev_level);
+                process(
+                    cursor..i,
+                    prev_level,
+                    prev_orientation == Orientation::Sideways,
+                );
             }
             cursor = i;
             prev_level = level;
             prev_script = curr_script;
+            prev_orientation = orientation;
         } else if is_generic_script(prev_script) {
             prev_script = curr_script;
         }
     }
 
-    process(cursor..range.end, prev_level);
+    process(
+        cursor..range.end,
+        prev_level,
+        prev_orientation == Orientation::Sideways,
+    );
 }
 
 /// Whether this is not a specific script.
@@ -792,6 +868,7 @@ fn shape<'a>(
     dir: Dir,
     lang: Lang,
     region: Option<Region>,
+    sideways: bool,
 ) -> ShapedText<'a> {
     let size = styles.resolve(TextElem::size);
     let shift_settings = styles.get(TextElem::shift_settings);
@@ -806,6 +883,7 @@ fn shape<'a>(
         variations: styles.get_cloned(TextElem::variations),
         fallback: styles.get(TextElem::fallback),
         dir,
+        sideways,
         shift_settings,
     };
 
@@ -826,6 +904,7 @@ fn shape<'a>(
         base,
         text,
         dir,
+        sideways,
         lang,
         region,
         styles,
@@ -846,6 +925,8 @@ struct ShapingContext<'a> {
     variations: FontVariations,
     fallback: bool,
     dir: Dir,
+    /// Whether the text is rotated sideways within vertical writing mode.
+    sideways: bool,
     shift_settings: Option<ShiftSettings>,
 }
 
@@ -986,10 +1067,18 @@ fn shape_segment<'a>(
     }) {
         buffer.set_script(script);
     }
-    buffer.set_direction(match ctx.dir {
-        Dir::LTR => rustybuzz::Direction::LeftToRight,
-        Dir::RTL => rustybuzz::Direction::RightToLeft,
-        _ => unimplemented!("vertical text layout"),
+    // Whether the glyphs are set upright in vertical writing mode.
+    let upright = ctx.styles.resolve(TextElem::dir).axis() == Axis::Y
+        && !ctx.sideways;
+
+    buffer.set_direction(if upright {
+        rustybuzz::Direction::TopToBottom
+    } else {
+        match ctx.dir {
+            Dir::LTR => rustybuzz::Direction::LeftToRight,
+            Dir::RTL => rustybuzz::Direction::RightToLeft,
+            _ => unimplemented!("vertical text layout"),
+        }
     });
     buffer.guess_segment_properties();
 
@@ -1089,15 +1178,22 @@ fn shape_segment<'a>(
 
             let c = text[cluster..].chars().next().unwrap();
             let script = c.script();
-            let x_advance = font.to_em(pos[i].x_advance);
+            let (x_advance, x_offset, y_offset) = if upright {
+                vertical_metrics(&font, info.glyph_id as u16, c, Some(&pos[i]))
+            } else {
+                (
+                    font.to_em(pos[i].x_advance),
+                    font.to_em(pos[i].x_offset) + script_compensation,
+                    font.to_em(pos[i].y_offset) + script_shift,
+                )
+            };
             ctx.glyphs.push(ShapedGlyph {
                 font: font.clone(),
                 glyph_id: info.glyph_id as u16,
                 tracking_applied: false,
-                // TODO: Don't ignore y_advance.
                 x_advance,
-                x_offset: font.to_em(pos[i].x_offset) + script_compensation,
-                y_offset: font.to_em(pos[i].y_offset) + script_shift,
+                x_offset,
+                y_offset,
                 size: scale.at(ctx.size),
                 adjustability: Adjustability::default(),
                 range: start..end,
@@ -1238,18 +1334,24 @@ pub fn create_shape_plan(
 
 /// Shape the text with tofus from the given font.
 fn shape_tofus(ctx: &mut ShapingContext, base: usize, text: &str, font: &FontInstance) {
-    let x_advance = font.x_advance(0).unwrap_or_default();
+    let upright = ctx.styles.resolve(TextElem::dir).axis() == Axis::Y
+        && !ctx.sideways;
     let add_glyph = |(cluster, c): (usize, char)| {
         let start = base + cluster;
         let end = start + c.len_utf8();
         let script = c.script();
+        let (x_advance, x_offset, y_offset) = if upright {
+            vertical_metrics(font, 0, c, None)
+        } else {
+            (font.x_advance(0).unwrap_or_default(), Em::zero(), Em::zero())
+        };
         ctx.glyphs.push(ShapedGlyph {
             font: font.clone(),
             glyph_id: 0,
             tracking_applied: false,
             x_advance,
-            x_offset: Em::zero(),
-            y_offset: Em::zero(),
+            x_offset,
+            y_offset,
             size: ctx.size,
             adjustability: Adjustability::default(),
             range: start..end,
