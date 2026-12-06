@@ -23,7 +23,7 @@ use unicode_bidi::{BidiInfo, Level as BidiLevel};
 use unicode_script::{Script, UnicodeScript};
 
 use super::punct::{self, Class, Side, Spacing};
-use super::vertical::{self, Orientation, orientation_at, vertical_metrics};
+use super::vertical::{self, Orientation, vertical_metrics};
 use super::{Item, Range, SpanMapper, decorate};
 use crate::modifiers::FrameModifyText;
 
@@ -52,6 +52,10 @@ pub struct ShapedText<'a> {
     /// 90° clockwise, as required for Latin words and numbers in vertical
     /// text.
     pub sideways: bool,
+    /// Whether the text is a run of halfwidth characters that is combined into
+    /// a single em box (縦中横). It is shaped like sideways text, but set
+    /// upright.
+    pub combined: bool,
     /// The text language.
     pub lang: Lang,
     /// The text region.
@@ -659,6 +663,7 @@ impl<'a> ShapedText<'a> {
                 text,
                 dir: self.dir,
                 sideways: self.sideways,
+                combined: self.combined,
                 lang: self.lang,
                 region: self.region,
                 styles: self.styles,
@@ -675,6 +680,7 @@ impl<'a> ShapedText<'a> {
                 self.lang,
                 self.region,
                 self.sideways,
+                self.combined,
             )
         }
     }
@@ -737,6 +743,7 @@ impl<'a> ShapedText<'a> {
                 text,
                 dir: base.dir,
                 sideways: base.sideways,
+                combined: base.combined,
                 lang: base.lang,
                 region: base.region,
                 styles: base.styles,
@@ -855,7 +862,9 @@ pub fn shape_range<'a>(
     let region = styles.get(TextElem::region);
     let vertical = styles.get(TextElem::writing_mode).is_vertical();
     let punct_style = cjk_punct_style(lang, region);
-    let mut process = |range: Range, level: BidiLevel, sideways: bool| {
+    let mut process = |range: Range, level: BidiLevel, orientation: Orientation| {
+        let sideways = orientation == Orientation::Sideways;
+        let combined = orientation == Orientation::Combined;
         // BiDi reordering is not supported within vertical text. Runs are
         // always laid out from top to bottom in logical order.
         let dir = if vertical || level.is_ltr() { Dir::LTR } else { Dir::RTL };
@@ -868,6 +877,7 @@ pub fn shape_range<'a>(
             lang,
             region,
             sideways,
+            combined,
         );
 
         // Characters that are rotated by 90° in vertical text (brackets,
@@ -875,7 +885,7 @@ pub fn shape_range<'a>(
         // `vert` feature. If the font does not provide a rotated glyph, we set
         // the characters sideways instead: The page-level rotation then turns
         // them by 90° clockwise, which is exactly what vertical text needs.
-        if vertical && !sideways {
+        if vertical && !sideways && !combined {
             // The glyph index ranges that have to be rotated, with the upright
             // ones in between.
             let glyphs = shaped.glyphs.all();
@@ -918,6 +928,7 @@ pub fn shape_range<'a>(
                             lang,
                             region,
                             true,
+                            false,
                         )
                     } else {
                         shaped.sub_glyphs(i..j, start, end)
@@ -935,6 +946,21 @@ pub fn shape_range<'a>(
     let mut prev_script = Script::Unknown;
     let mut prev_orientation = Orientation::Horizontal;
     let mut cursor = range.start;
+
+    // The orientation of each character, with the runs that
+    // `text.combine-upright` combines into one em box.
+    let orientations = if vertical {
+        vertical::orientations(
+            text,
+            range.clone(),
+            lang == Lang::VIETNAMESE,
+            styles.get(TextElem::combine_upright),
+            styles.get(TextElem::combine_upright_max),
+        )
+    } else {
+        Vec::new()
+    };
+    let mut oi = 0;
 
     // Group by embedding level, script and orientation.  If the text's script
     // is explicitly set (rather than inferred from the glyphs), we keep the
@@ -954,9 +980,13 @@ pub fn shape_range<'a>(
         };
         // Vietnamese words must stay intact when rotated, so even isolated
         // letters are set sideways.
-        let orientation = match vertical {
-            true => orientation_at(text, i, lang == Lang::VIETNAMESE),
-            false => Orientation::Horizontal,
+        let orientation = if vertical {
+            while orientations[oi].0 < i {
+                oi += 1;
+            }
+            orientations[oi].1
+        } else {
+            Orientation::Horizontal
         };
 
         if level != prev_level
@@ -964,11 +994,7 @@ pub fn shape_range<'a>(
             || orientation != prev_orientation
         {
             if cursor < i {
-                process(
-                    cursor..i,
-                    prev_level,
-                    prev_orientation == Orientation::Sideways,
-                );
+                process(cursor..i, prev_level, prev_orientation);
             }
             cursor = i;
             prev_level = level;
@@ -979,11 +1005,7 @@ pub fn shape_range<'a>(
         }
     }
 
-    process(
-        cursor..range.end,
-        prev_level,
-        prev_orientation == Orientation::Sideways,
-    );
+    process(cursor..range.end, prev_level, prev_orientation);
 }
 
 /// Whether this is not a specific script.
@@ -1006,6 +1028,7 @@ fn shape<'a>(
     lang: Lang,
     region: Option<Region>,
     sideways: bool,
+    combined: bool,
 ) -> ShapedText<'a> {
     let size = styles.resolve(TextElem::size);
     let shift_settings = styles.get(TextElem::shift_settings);
@@ -1020,7 +1043,8 @@ fn shape<'a>(
         variations: styles.get_cloned(TextElem::variations),
         fallback: styles.get(TextElem::fallback),
         dir,
-        sideways,
+        sideways: sideways || combined,
+        combined,
         punct_style: cjk_punct_style(lang, region),
         shift_settings,
     };
@@ -1043,6 +1067,7 @@ fn shape<'a>(
         text,
         dir,
         sideways,
+        combined,
         lang,
         region,
         styles,
@@ -1065,6 +1090,8 @@ struct ShapingContext<'a> {
     dir: Dir,
     /// Whether the text is rotated sideways within vertical writing mode.
     sideways: bool,
+    /// Whether the text is combined into a single em box (縦中横).
+    combined: bool,
     /// The CJK punctuation style of the text's language and region.
     punct_style: CjkPunctStyle,
     shift_settings: Option<ShiftSettings>,
@@ -1783,15 +1810,17 @@ fn calculate_adjustability(ctx: &mut ShapingContext) {
         }
     }
 
-    // With `text.punct-adjust: grid`, fullwidth punctuation keeps its full em
-    // box when a line is broken or justified, so that a line never depends on
-    // squeezed punctuation to fit and every character occupies exactly one
-    // cell of the character grid. The rule-based adjustments above (consecutive
-    // punctuation, line start and line end) stay in effect.
+    // With `text.punct-adjust: grid`, every CJK character occupies exactly one
+    // cell of the character grid when a line is broken or justified: Punctuation
+    // keeps its full em box and the other CJK characters are neither stretched
+    // nor shrunk, so that a line never depends on squeezed characters to fit.
+    // The rule-based adjustments above (consecutive punctuation, line start and
+    // line end) stay in effect.
     if matches!(punct_adjust, PunctAdjust::Grid) {
         for glyph in ctx.glyphs.iter_mut() {
-            if glyph.is_cjk_punctuation() {
+            if glyph.is_cjk_punctuation() || glyph.is_cj_script() {
                 glyph.grid_locked = true;
+                glyph.is_justifiable = false;
             }
         }
     }

@@ -421,6 +421,18 @@ Tôi là người Việt Nam. Ý tưởng mới.
 #set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt)
 #block(width: 92pt, stroke: 0.3pt + red, text(hanging-punctuation: true)[甲乙丙丁戊己庚辛壬。癸子丑寅卯辰巳午未申酉戌亥。])
 
+--- vertical-combine-upright paged ---
+// With `combine-upright`, runs of two to three halfwidth characters are set
+// upright in a single em box (縦中横); longer runs stay sideways.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
+#set par(leading: 5pt)
+明治38年、2026年、1905年
+#set text(combine-upright: "digits")
+明治38年、2026年、1905年
+#set text(combine-upright: "all")
+明治38年、TeX、ABC、1月
+
 --- vertical-page-logical-size paged ---
 // `page(inline-size:)` is the length of a line and `page(block-size:)` the
 // extent across the columns.

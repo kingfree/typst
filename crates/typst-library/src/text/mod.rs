@@ -603,6 +603,23 @@ pub struct TextElem {
     #[ghost]
     pub kinsoku: Kinsoku,
 
+    /// Whether runs of halfwidth characters are combined into a single em box
+    /// in vertical writing mode (縦中横, CSS `text-combine-upright`).
+    ///
+    /// - `{none}`: Nothing is combined; runs of two or more characters are
+    ///   rotated sideways. This is the default.
+    /// - `{digits}`: Runs of two to @text.combine-upright-max digits are set
+    ///   upright in one em box (CLReq 2.1.3: 二至三位数字).
+    /// - `{all}`: The same for any halfwidth characters, e.g. for
+    ///   abbreviations.
+    #[ghost]
+    pub combine_upright: CombineUpright,
+
+    /// The longest run that @text.combine-upright combines into one em box.
+    #[default(3)]
+    #[ghost]
+    pub combine_upright_max: usize,
+
     /// Whether fullwidth CJK punctuation may hang into the margin at the end of
     /// a line (ぶら下げ).
     ///
@@ -1356,6 +1373,34 @@ pub enum PunctAdjust {
     /// Reading marks and paired punctuation take half an em box;
     /// sentence-final marks keep a full one.
     Half,
+}
+
+/// Whether runs of halfwidth characters are combined into a single em box in
+/// vertical writing mode (縦中横).
+#[derive(Debug, Default, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum CombineUpright {
+    /// Nothing is combined.
+    #[default]
+    None,
+    /// Runs of digits are combined.
+    Digits,
+    /// Runs of halfwidth characters are combined.
+    All,
+}
+
+cast! {
+    CombineUpright,
+    self => match self {
+        Self::None => "none".into_value(),
+        Self::Digits => "digits".into_value(),
+        Self::All => "all".into_value(),
+    },
+    v: Str => match v.as_str() {
+        "none" => Self::None,
+        "digits" => Self::Digits,
+        "all" => Self::All,
+        _ => bail!("combine-upright must be \"none\", \"digits\" or \"all\""),
+    },
 }
 
 /// How a line break that would violate the kinsoku rules is resolved.

@@ -26,6 +26,8 @@
 | 逻辑属性 | `inline-space()` / `block-space()`、`block` / `box` / `page` 的 `inline-size` / `block-size`、`move(di:, db:)`、对齐 `block-start` / `block-end` / `inline-start` / `inline-end` 都按书写模式解释（见 §8） |
 | 横竖混排 | 块级内容可以用 `text(writing-mode:)` 切换书写模式：与周围不同的片段在各自的坐标系里排版，再旋转回来（竖排嵌横排逆时针转 90°，横排嵌竖排顺时针转 90°）；行内不能切换，需要用 `box` / `block` 包起来。带原生 `layout` 的元素（表格 / 网格 / 列表 / 段組み / 块级公式 / `layout()`）同样转置，行内的形状 / 图片 / 变换不转置（`width` 沿行，要「页面上正立」由宏包用 `rotate` 抵消）。流外调用（顶层 `context` 块里的 `measure`，在文档级 realize 时求值）按周围样式的书写模式推断坐标系 |
 | `vertical-lr` | 蒙古文、满文、八思巴文用的书写模式：行自上而下、列自左向右。页面变换是沿主对角线的**镜像**（`(x, y) -> (y, x)`）而不是旋转，所以正立段用镜像组、侧排段与行内非文本项用 `flip_y` 补偿；装饰线随镜像换边（`underline` 在列的**左**侧、`overline` 在**右**侧）；`binding` 默认 `left` |
+| 縦中横 | `text(combine-upright: "digits" | "all")` + `combine-upright-max`（默认 3）：2–3 个半角字符横排塞进一格（CLReq 2.1.3），更长的串保持侧排；小数点与千分位算进同一串（`3.14` 不会被拆成 `3` + `14`） |
+| 整字网格 | `text(punct-adjust: "grid")`：标点保持整格，且所有 CJK 字符不被两端对齐拉伸或压缩，每个字恰好占一格 |
 | HTML 导出 | 竖排下直接报错（PDF / PNG / SVG 正常） |
 
 用户态的縦中横、ルビ、书籍模板见宏包
@@ -56,9 +58,9 @@ v = 块的推进方向      →   −X（向左）
 
 | 文件 | 改动 |
 |---|---|
-| `crates/typst-library/src/text/mod.rs` | 新增 `writing-mode`（`horizontal-tb` / `vertical-rl` / `vertical-lr`）、`kinsoku`（`push-out` / `push-in`）、`hanging-punctuation`；`dir` 只保留 `ltr` / `rtl`，竖向值报错并提示改用 `writing-mode` |
-| `crates/typst-layout/src/inline/vertical.rs`（新） | 朝向判定、竖排度量、竖排成帧、装饰线、基线位移、竖排字形回退判定；`vertical-lr` 下正立段用镜像组、侧排段用 `flip_y` |
-| `crates/typst-layout/src/inline/shaping.rs` | `ShapedText` 加 `sideways` 字段与 `is_vertical()`；按朝向切分 run；自上而下整形；缺 `vert` 时把需要旋转的字符改判为侧排；约物类别 `punct_class` 与 `apply_spacing`（行中可调性来自三值表） |
+| `crates/typst-library/src/text/mod.rs` | 新增 `writing-mode`（`horizontal-tb` / `vertical-rl` / `vertical-lr`）、`kinsoku`（`push-out` / `push-in`）、`hanging-punctuation`；`dir` 只保留 `ltr` / `rtl`，竖向值报错并提示改用 `writing-mode`；`combine-upright` / `combine-upright-max`（縦中横） |
+| `crates/typst-layout/src/inline/vertical.rs`（新） | 朝向判定、竖排度量、竖排成帧、装饰线、基线位移、竖排字形回退判定；`vertical-lr` 下正立段用镜像组、侧排段用 `flip_y`；`orientations` 标出 `combine-upright` 合并的半角字符段，成帧时横向整形、正立放进一格（必要时缩放） |
+| `crates/typst-layout/src/inline/shaping.rs` | `ShapedText` 加 `sideways` 字段与 `is_vertical()`；按朝向切分 run；自上而下整形；缺 `vert` 时把需要旋转的字符改判为侧排；约物类别 `punct_class` 与 `apply_spacing`（行中可调性来自三值表）；`punct-adjust: grid` 下所有 CJK 字符锁定为一格 |
 | `crates/typst-layout/src/inline/punct.rs`（新） | 约物三值表：`Spacing { min, desired, max }` × `Position { Start, Mid, End }` × 类别（墨迹在左 / 右 / 中）；行中可压到半格，行首行末裁掉无墨迹的半格，`push-in` 时可再压到零 |
 | `crates/typst-layout/src/inline/deco.rs` | 新增 `decorate_vertical`：按行的 em 盒画装饰线（underline / overline 在 block 轴起点 / 终点一侧，strike 穿轴；落在列的哪一侧由页面变换决定） |
 | `crates/typst-layout/src/inline/mod.rs` | `Config.vertical` / `Config.lr` / `Config.kinsoku` |
@@ -96,6 +98,8 @@ v = 块的推进方向      →   −X（向左）
 - 行内 `layout(size => …)` 只在竖排下可用；横排下块级 `layout()` 仍不能出现在段落里。
 - `vertical-lr` 下的蒙古文 / 满文 / 八思巴文按侧排处理（UCD `VerticalOrientation = R`）：横向整形后由页面变换转回原生方向，依赖字体自带的连写特性；没有做这些文字的专用断行（按 UAX #14 的默认类别）。
 - 书写模式与周围不同的片段只拿到**单个区域**（周围各区域共用行内方向的长度，转置后无法表达），因此不能跨区域断行。
+- 行取り（标题占 N 行）仍在宏包层（`ja-heading`）：内核没有 `block(lines:)` 原语。
+- 合并的縦中横段不画装饰线。
 
 ## 7. 竖排标点：位置与宽度策略
 
@@ -158,11 +162,11 @@ cargo test --release -p typst-tests --test tests -- -p tests/suite/layout/inline
 cargo test --release -p typst-tests --test tests -- --no-report     # 全量回归
 ```
 
-全量 3968 项集成测试通过（横排路径零行为变化）；竖排测试 28 项（基础、标点、
+全量 3969 项集成测试通过（横排路径零行为变化）；竖排测试 29 项（基础、标点、
 跨回退边界的连续标点、侧排、页级分栏、`columns()`、`columns()` 分隔线、行内盒、
 装饰线、基线位移、竖排字形回退、竖排 Presentation Form、韩文、NFD 韩文、单字符、
 越南语、`dir` 竖向报错、逻辑属性、横竖混排两个方向、表格转置、页面逻辑尺寸、
-`vertical-lr` 的基础 / 侧排 / 装饰线 / 横竖混排、契丹小字断行、禁则推入与悬挂）。
+`vertical-lr` 的基础 / 侧排 / 装饰线 / 横竖混排、契丹小字断行、禁则推入与悬挂、縦中横）。
 
 ## 6. 与上游同步
 

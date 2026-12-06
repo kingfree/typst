@@ -10,6 +10,8 @@
 //! region by 90° clockwise (see `pages/run.rs`), so the glyphs end up upright
 //! while lines run from top to bottom and progress from right to left.
 
+use std::ops::Range;
+
 use az::SaturatingAs;
 use ttf_parser::GlyphId;
 use typst_library::engine::Engine;
@@ -17,7 +19,8 @@ use typst_library::layout::{
     Abs, Em, Frame, FrameItem, GroupItem, Point, Ratio, Size, Transform,
 };
 use typst_library::text::{
-    FontInstance, Glyph, TextElem, TextItem, WritingMode, is_default_ignorable,
+    CombineUpright, FontInstance, Glyph, TextElem, TextItem, WritingMode,
+    is_default_ignorable,
 };
 use typst_utils::SliceExt;
 
@@ -36,6 +39,9 @@ pub(super) enum Orientation {
     Upright,
     /// Text that is rotated sideways in vertical writing mode.
     Sideways,
+    /// A run of halfwidth characters that is set upright in a single em box
+    /// (縦中横).
+    Combined,
 }
 
 /// Whether a character is set upright in vertical writing mode.
@@ -126,6 +132,76 @@ pub(super) fn orientation_at(text: &str, i: usize, rotate_all: bool) -> Orientat
         true => Orientation::Sideways,
         false => Orientation::Upright,
     }
+}
+
+/// The orientation of each character in `text[range]` in vertical writing
+/// mode, as pairs of byte offset and orientation.
+///
+/// With `text.combine-upright`, runs of two to `max` halfwidth characters are
+/// combined into a single em box (縦中横) instead of being rotated sideways.
+pub(super) fn orientations(
+    text: &str,
+    range: Range<usize>,
+    rotate_all: bool,
+    combine: CombineUpright,
+    max: usize,
+) -> Vec<(usize, Orientation)> {
+    let chars: Vec<(usize, char)> = text[range.clone()]
+        .char_indices()
+        .map(|(i, c)| (range.start + i, c))
+        .collect();
+    let mut orientations: Vec<Orientation> =
+        chars.iter().map(|&(i, _)| orientation_at(text, i, rotate_all)).collect();
+
+    if !matches!(combine, CombineUpright::None) && max >= 2 {
+        let eligible = |c: char| match combine {
+            // The decimal point and the thousands separator belong to the run,
+            // so that `3.14` and `1,234` are not split into `3` + `14`.
+            CombineUpright::Digits => c.is_ascii_digit() || matches!(c, '.' | ','),
+            // Scripts that are always sideways (Mongolian, Phags-pa) are
+            // written vertically in their fonts; they are never combined.
+            CombineUpright::All => {
+                !is_upright(c) && !is_rotated_vertical(c) && !c.is_whitespace()
+            }
+            CombineUpright::None => false,
+        };
+
+        let mut start = 0;
+        while start < chars.len() {
+            if !eligible(chars[start].1) {
+                start += 1;
+                continue;
+            }
+            let mut end = start + 1;
+            while end < chars.len() && eligible(chars[end].1) {
+                end += 1;
+            }
+
+            // A digit run has to start and end with a digit.
+            let (mut from, mut to) = (start, end);
+            if matches!(combine, CombineUpright::Digits) {
+                while from < to && !chars[from].1.is_ascii_digit() {
+                    from += 1;
+                }
+                while to > from && !chars[to - 1].1.is_ascii_digit() {
+                    to -= 1;
+                }
+            }
+
+            if (2..=max).contains(&(to - from)) {
+                for o in &mut orientations[from..to] {
+                    *o = Orientation::Combined;
+                }
+            }
+            start = end;
+        }
+    }
+
+    chars
+        .iter()
+        .map(|&(i, _)| range.start + i)
+        .zip(orientations)
+        .collect()
 }
 
 /// Whether a character is always rotated sideways in vertical writing mode.
@@ -399,7 +475,8 @@ pub(super) fn build_vertical(
                 // is negative and the offset along the line is negated. The
                 // cross-axis offset goes into `x_offset`. Sideways glyphs are
                 // regular horizontal glyphs.
-                let (x_advance, x_offset, y_advance, y_offset) = if shaped.sideways {
+                let (x_advance, x_offset, y_advance, y_offset) =
+                    if shaped.sideways || shaped.combined {
                     (advance, along, Em::zero(), glyph.y_offset)
                 } else {
                     (Em::zero(), glyph.y_offset, -advance, -along)
@@ -430,7 +507,32 @@ pub(super) fn build_vertical(
             glyphs,
         };
 
-        if shaped.sideways {
+        if shaped.combined {
+            // 縦中横: The run is shaped horizontally and set upright in a
+            // single em box. It is scaled down if it is wider than the box.
+            // Decorations are not applied to combined runs.
+            let mut item = item;
+            let em = item.size;
+            let natural = item.width();
+            if natural > em {
+                item.size = em * (em / natural);
+            }
+            let width = item.width();
+            let height = item.height();
+            let mut run = Frame::soft(Size::new(thickness, em));
+            let x = (thickness - width) / 2.0 + if lr { shift } else { -shift };
+            let y = (em - height) / 2.0;
+            run.push(Point::new(x, y), FrameItem::Text(item));
+            let mut group = GroupItem::new(run);
+            if lr {
+                group.transform = mirror_transform();
+                frame.push(Point::new(offset, Abs::zero()), FrameItem::Group(group));
+            } else {
+                group.transform = rotate_ccw();
+                frame.push(Point::new(offset, baseline), FrameItem::Group(group));
+            }
+            offset += em;
+        } else if shaped.sideways {
             let width = item.width();
             let pos = Point::new(offset, baseline - y_offset.at(size));
             if lr {

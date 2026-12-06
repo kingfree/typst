@@ -2042,6 +2042,7 @@ cb7e4a4a335341206632d7d9e58f9655 vertical-basic
 7863eefa6817d427eb2d978281c90e66 vertical-columns-inline
 d1d335142669af525f159c0055898550 vertical-columns-inline-separator
 f3d224726fc21f732c0466739c624c0d vertical-columns-separator
+1797d87fde7d46b044eb5058091066ff vertical-combine-upright
 668b243de9fee7a317de3e2151b39bd6 vertical-decoration
 9d3a9db4fd630009f18ab6f9683d7300 vertical-inline-layout-block
 5868e4a893981fea1a7cff1e4f61631f vertical-inline-layout-line-start
@@ -2060,7 +2061,7 @@ ae2aab29e958a2d5102b539be554cbc6 vertical-lr-mixed
 3f7b27b2a44f6921c661281eecd4edf2 vertical-page-columns
 3148a41fb341adcac3ab9126d7e90017 vertical-page-logical-size
 f17d1e0c979d6b53c6553b9c4ea6c328 vertical-punct-adjust-auto
-fedddbf2339fa7683e4dd167f86ebd00 vertical-punct-adjust-grid
+71e75223def60aeeefc71d17551a3768 vertical-punct-adjust-grid
 7f09e34fa526e31ca8e787e0d0c901fa vertical-punct-adjust-half
 e491b90453376a12eb71cfd019ed5fc8 vertical-punct-adjust-half-fit
 7162d26e41e60759a4e3b685a5d2d54a vertical-punct-adjust-half-ink
