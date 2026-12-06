@@ -646,6 +646,9 @@ pub fn commit<'l>(
             Item::Frame(frame) => {
                 push(&mut offset, frame.clone(), idx);
             }
+            Item::Deferred(deferred) => {
+                push(&mut offset, deferred.frame.clone(), idx);
+            }
             Item::Tag(tag) => {
                 let mut frame = Frame::soft(Size::zero());
                 frame.push(Point::zero(), FrameItem::Tag((*tag).clone()));

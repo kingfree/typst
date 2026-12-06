@@ -19,10 +19,11 @@ pub use self::shaping::{SharedShapingContext, create_shape_plan, get_font_and_co
 use comemo::{Track, Tracked, TrackedMut};
 use typst_library::diag::SourceResult;
 use typst_library::engine::{Engine, Route, Sink, Traced};
-use typst_library::foundations::{Packed, Smart, StyleChain};
+use typst_library::foundations::{Context, Packed, Smart, StyleChain, Value, dict};
 use typst_library::introspection::{Introspector, Locator, LocatorLink, SplitLocator};
 use typst_library::layout::{
-    Abs, AlignElem, Axis, Dir, FixedAlignment, Fragment, HideElem, Size,
+    Abs, AlignElem, Axes, Axis, Dir, FixedAlignment, Fragment, Frame, HideElem, Point,
+    Region, Size,
 };
 use typst_library::model::{
     EnumElem, FirstLineIndent, JustificationLimits, Linebreaks, LinkElem, Linkage,
@@ -33,7 +34,7 @@ use typst_library::text::{Costs, Lang, TextElem};
 use typst_library::{Library, World};
 use typst_utils::{LazyHash, Numeric, Protected, SliceExt};
 
-use self::collect::{Event, Item, Segment, SpanMapper, collect};
+use self::collect::{DeferredLayout, Event, Item, Segment, SpanMapper, collect};
 use self::deco::decorate;
 use self::finalize::finalize;
 use self::line::{Line, apply_shift, commit, line};
@@ -168,18 +169,113 @@ fn layout_inline_impl<'a>(
     let config = configuration(base, children, shared, par);
 
     // Collect all text into one string for BiDi analysis.
-    let CollectedData { text, initial_events, segments, spans } =
+    let CollectedData { text, initial_events, segments, spans, deferred } =
         collect(children, engine, locator, &config, region)?;
 
     // Perform BiDi analysis and performs some preparation steps before we
     // proceed to line breaking.
-    let p = prepare(engine, &config, &text, initial_events, segments, spans)?;
+    let mut p = prepare(engine, &config, &text, initial_events, segments, spans)?;
+
+    let width = region.x - config.hanging_indent;
 
     // Break the text into lines.
-    let lines = linebreak(engine, &p, region.x - config.hanging_indent);
+    let lines = if deferred == 0 {
+        linebreak(engine, &p, width)
+    } else {
+        // A `layout()` element that is used inline depends on the width that is
+        // still available in its line, which is only known after line breaking.
+        // We thus break the lines with zero-width placeholders, derive the width
+        // that is left at each item's position, and lay the items out with it.
+        // This is repeated until the hints stabilize. Starting from zero ensures
+        // that an item is never pushed to the next line just because we guessed
+        // too much.
+        const MAX_ITERATIONS: usize = 8;
+        let mut hints = vec![Abs::zero(); deferred];
+        let mut i = 0;
+        loop {
+            let lines = linebreak(engine, &p, width);
+            let new_hints = deferred_hints(&lines, width, &hints);
+            if new_hints == hints || i >= MAX_ITERATIONS {
+                break lines;
+            }
+
+            hints = new_hints;
+            for (_, item) in p.items.iter_mut() {
+                if let Item::Deferred(d) = item {
+                    let frame = layout_deferred(engine, d, hints[d.index], region)?;
+                    d.frame = frame;
+                }
+            }
+            i += 1;
+        }
+    };
 
     // Turn the selected lines into frames.
     finalize(engine, &p, &lines, region, expand, locator)
+}
+
+/// Lays out a `layout()` element that is used inline in vertical writing mode.
+///
+/// The callback receives the width that is still available in the line, so that
+/// it can size its content accordingly. Its result is realized as a paragraph
+/// and laid out inline, so that it becomes part of the surrounding line.
+fn layout_deferred(
+    engine: &mut Engine,
+    deferred: &DeferredLayout,
+    width: Abs,
+    region: Size,
+) -> SourceResult<Frame> {
+    let elem = deferred.elem;
+    let context = Context::new(elem.location(), Some(deferred.styles));
+    let size = dict! { "width" => width, "height" => region.y };
+    let result = elem
+        .func
+        .call::<Value>(engine, context.track(), [size], elem.span())?
+        .display();
+
+    // The result is laid out as a fragment, so that it may contain block-level
+    // content as well.
+    let pod = Region::new(Size::new(width, region.y), Axes::new(false, false));
+    let fragment = crate::layout_fragment(
+        engine,
+        &result,
+        deferred.locator.relayout(),
+        deferred.styles,
+        pod.into(),
+    )?;
+
+    // Stack the lines of the result along the cross axis.
+    let mut frames = fragment.into_frames().into_iter();
+    let Some(mut frame) = frames.next() else {
+        return Ok(Frame::soft(Size::zero()));
+    };
+    for next in frames {
+        let mut size = frame.size();
+        let y = size.y;
+        size.x.set_max(next.width());
+        size.y += next.height();
+        frame.push_frame(Point::with_y(y), next);
+        frame.set_size(size);
+    }
+
+    apply_shift(&engine.world, &mut frame, deferred.styles);
+    Ok(frame)
+}
+
+/// Determines the width that is still available in the line for each deferred
+/// `layout()` item.
+fn deferred_hints(lines: &[Line], width: Abs, prev: &[Abs]) -> Vec<Abs> {
+    let mut hints = prev.to_vec();
+    for line in lines {
+        let mut offset = Abs::zero();
+        for (_, item) in line.items.iter_indexed() {
+            if let Item::Deferred(d) = &**item {
+                hints[d.index] = (width - offset).max(Abs::zero());
+            }
+            offset += item.natural_width();
+        }
+    }
+    hints
 }
 
 /// Determine the inline layout's configuration.

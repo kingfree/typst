@@ -654,6 +654,7 @@ ec6d57fa9591beaa9c55198e2a2384bd highlight-bounds
 2bbd46ba4bfe0fdca732748a83bcc789 highlight-edges-bounds
 c83d9a655827adb30b42fa188a2ad3ed highlight-radius
 3ae3be9daacb3da427b7280fbb2883aa highlight-stroke
+9c53bd2af0b008f38abea9d43f9113af horizontal-inline-layout-unchanged
 50b34a479ba0c264b928eee2475c8fd4 html-frame-in-layout
 ffa040cf926dbb00ef49cec59ed015b3 hyphenate
 1f268ceca973b37e67cec886b3cdf411 hyphenate-between-shape-runs
@@ -2040,6 +2041,10 @@ cb7e4a4a335341206632d7d9e58f9655 vertical-basic
 d1d335142669af525f159c0055898550 vertical-columns-inline-separator
 f3d224726fc21f732c0466739c624c0d vertical-columns-separator
 668b243de9fee7a317de3e2151b39bd6 vertical-decoration
+9d3a9db4fd630009f18ab6f9683d7300 vertical-inline-layout-block
+5868e4a893981fea1a7cff1e4f61631f vertical-inline-layout-line-start
+f990afbad97f3619e4fa4d6e4964a0b1 vertical-inline-layout-mid
+f514507ae0b03e1d5cb99893fea63bd9 vertical-inline-layout-new-line
 def9dacc0fc2fe72b8d82fb8b4648260 vertical-jis-line-end
 5eddc06c9f9cec2f69a148882b37df56 vertical-korean
 f00d2cdc2f93ab802ab4190dd11e4ce7 vertical-korean-jamo

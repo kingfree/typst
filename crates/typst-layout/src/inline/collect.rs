@@ -1,8 +1,9 @@
 use typst_library::diag::warning;
 use typst_library::foundations::{Packed, Resolve};
-use typst_library::introspection::{SplitLocator, Tag, TagElem};
+use typst_library::introspection::{Locator, SplitLocator, Tag, TagElem};
 use typst_library::layout::{
-    Abs, BoxElem, Dir, Fr, Frame, HElem, InlineElem, InlineItem, Sizing, Spacing,
+    Abs, BlockBody, BlockElem, BoxElem, Dir, Fr, Frame, HElem, InlineElem, InlineItem,
+    LayoutElem, Size, Sizing, Spacing,
 };
 use typst_library::model::{LinkElem, LinkMarker, Linkage};
 use typst_library::routines::Pair;
@@ -42,6 +43,12 @@ pub enum Item<'a> {
     Fractional(Fr, Option<(&'a Packed<BoxElem>, Locator<'a>, StyleChain<'a>)>),
     /// Layouted inline-level content.
     Frame(Frame),
+    /// A `layout()` element that is laid out inline in vertical writing mode.
+    ///
+    /// Its content depends on the width that is still available in its line,
+    /// which is only known after line breaking. The item therefore carries a
+    /// frame that is rebuilt with refined size hints until it stabilizes.
+    Deferred(DeferredLayout<'a>),
     /// A tag.
     Tag(&'a Tag),
     /// An item that is invisible and needs to be skipped, e.g. a Unicode
@@ -89,7 +96,7 @@ impl<'a> Item<'a> {
             Self::Absolute(_, _) | Self::Indent(_) | Self::Fractional(_, _) => {
                 SPACING_REPLACE
             }
-            Self::Frame(_) => OBJ_REPLACE,
+            Self::Frame(_) | Self::Deferred(_) => OBJ_REPLACE,
             Self::Tag(_) | Self::Event(_) => "",
             Self::Skip(s) => s,
         }
@@ -106,6 +113,7 @@ impl<'a> Item<'a> {
             Self::Text(shaped) => shaped.width(),
             Self::Absolute(v, _) | Self::Indent(v) => *v,
             Self::Frame(frame) => frame.width(),
+            Self::Deferred(deferred) => deferred.frame.width(),
             Self::Fractional(_, _) | Self::Tag(_) | Self::Event(_) => Abs::zero(),
             Self::Skip(_) => Abs::zero(),
         }
@@ -150,12 +158,29 @@ impl Segment<'_> {
     }
 }
 
+/// A `layout()` element that is laid out as an inline item.
+#[derive(Debug)]
+pub struct DeferredLayout<'a> {
+    /// The index of this item among the deferred items of the paragraph.
+    pub index: usize,
+    /// The `layout()` element.
+    pub elem: &'a Packed<LayoutElem>,
+    /// A locator for the element's content.
+    pub locator: Locator<'a>,
+    /// The styles at the element.
+    pub styles: StyleChain<'a>,
+    /// The frame for the current size hint.
+    pub frame: Frame,
+}
+
 /// Data resulting from the collection phase of inline layout.
 pub struct CollectedData<'a> {
     pub text: String,
     pub initial_events: Vec<Arc<Linkage>>,
     pub segments: Vec<Segment<'a>>,
     pub spans: SpanMapper,
+    /// The number of `layout()` elements that are laid out inline.
+    pub deferred: usize,
 }
 
 /// Collects all text into one string and a collection of segments that
@@ -174,6 +199,7 @@ pub fn collect<'a>(
 ) -> SourceResult<CollectedData<'a>> {
     let mut collector = Collector::new(2 + children.len());
     let mut quoter = SmartQuoter::new();
+    let mut deferred = 0usize;
 
     if !config.first_line_indent.is_zero() {
         collector.push_item(Item::Indent(config.first_line_indent));
@@ -346,6 +372,28 @@ pub fn collect<'a>(
                     collector.push_item(Item::Tag(&elem.tag));
                 }
             }
+        } else if let Some(elem) = child.to_packed::<BlockElem>() {
+            // In vertical writing mode, a `layout()` element may be used
+            // inline. Its content is laid out later, once we know how much
+            // width is left in the line.
+            match elem.body.get_ref(styles).as_ref().and_then(BlockBody::as_layout) {
+                Some(layout) if config.vertical => {
+                    let loc = locator.next(&elem.span());
+                    collector.push_item(Item::Deferred(DeferredLayout {
+                        index: deferred,
+                        elem: layout,
+                        locator: loc,
+                        styles,
+                        frame: Frame::soft(Size::zero()),
+                    }));
+                    deferred += 1;
+                }
+                _ => engine.sink.warn(warning!(
+                    child.span(),
+                    "{} may not occur inside of a paragraph and was ignored",
+                    child.func().name(),
+                )),
+            }
         } else {
             // Non-paragraph inline layout should never trigger this since it
             // only won't be triggered if we see any non-inline content.
@@ -384,6 +432,7 @@ pub fn collect<'a>(
         initial_events: events.initial,
         segments: collector.segments,
         spans: collector.spans,
+        deferred,
     })
 }
 

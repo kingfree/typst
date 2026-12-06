@@ -280,3 +280,65 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // Bottom-to-top text is not supported.
 // Error: 16-19 bottom-to-top text direction is not supported
 #set text(dir: btt)
+
+--- vertical-inline-layout-mid paged ---
+// In vertical writing mode, a `layout()` element can be used inline: It does not
+// interrupt the paragraph, so the following content stays in the same column,
+// and `size.width` is the width that is still available in the line. The line is
+// 80pt long and three characters precede the element, so less than a full line
+// is left. A block-level `layout()` would receive the full 80pt.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt)
+甲乙丙#layout(size => {
+  assert(size.width < 80pt)
+  assert(size.width > 0pt)
+  box(width: size.width, height: 2pt, fill: red)
+})丁戊
+
+--- vertical-inline-layout-line-start paged ---
+// A `layout()` element at the start of a paragraph stays block-level and
+// receives the full width of the region.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt)
+#layout(size => {
+  assert.eq(size.width, 80pt)
+  box(width: size.width, height: 2pt, fill: blue)
+})
+甲乙丙
+
+--- vertical-inline-layout-new-line paged ---
+// Right after a line break, the whole line is available again. The element is
+// inline here, because it continues the paragraph that precedes it.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt)
+甲乙丙#linebreak()#layout(size => {
+  assert.eq(size.width, 80pt)
+  box(width: size.width, height: 2pt, fill: green)
+})丁戊
+
+--- vertical-inline-layout-block paged ---
+// A `layout()` element that stands on its own keeps its block-level semantics,
+// so it still works as a column separator.
+#set page(width: 120pt, height: 120pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 4pt)
+#columns(2, gutter: 8pt, axis: "inline", separator: layout(size => {
+  assert(size.width > 0pt)
+  line(length: 100%, stroke: 0.4pt)
+}))[
+  一#linebreak()二#linebreak()三#linebreak()四#linebreak()五#linebreak()六
+]
+
+--- horizontal-inline-layout-unchanged paged ---
+// In horizontal writing mode, `layout()` is still block-level: It interrupts the
+// paragraph and receives the full width of the region.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(size: 10pt)
+abc#layout(size => {
+  assert.eq(size.width, 80pt)
+  box(width: size.width, height: 2pt, fill: red)
+})def
+

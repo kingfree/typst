@@ -18,12 +18,14 @@ use typst_library::diag::{At, SourceResult, bail, warning};
 use typst_library::engine::Engine;
 use typst_library::foundations::{
     Chainable, Content, Context, ContextElem, Element, NativeElement, NativeShowRule,
-    Packed, Recipe, RecipeIndex, Selector, SequenceElem, ShowSet, Style, StyleChain,
-    StyledElem, Styles, SymbolElem, Synthesize, Target, TargetElem, Transformation,
+    Packed, Recipe, RecipeIndex, Selector, SequenceElem, ShowSet, Style,
+    StyleChain, StyledElem, Styles, SymbolElem, Synthesize, Target, TargetElem,
+    Transformation,
 };
 use typst_library::introspection::{LocationKey, SplitLocator, Tag, TagElem, TagFlags};
 use typst_library::layout::{
-    AlignElem, BoxElem, HElem, InlineElem, PageElem, PagebreakElem, VElem,
+    AlignElem, Axis, BlockBody, BlockElem, BoxElem, HElem, InlineElem, PageElem,
+    PagebreakElem, VElem,
 };
 use typst_library::math::{EquationElem, Mathy};
 use typst_library::model::{
@@ -117,7 +119,10 @@ struct GroupingRule {
     /// be visible to `finish`.
     tags: bool,
     /// Defines how the element relates to this kind of grouping.
-    effect: fn(&Content) -> GroupingEffect,
+    ///
+    /// The last parameter is `true` if the element would _start_ a new grouping
+    /// and `false` if an existing grouping is asked whether it can take it.
+    effect: fn(&Content, StyleChain, bool) -> GroupingEffect,
     /// Defines whether styles for this kind of element interrupt the grouping.
     interrupt: fn(Element) -> bool,
     /// Should convert the accumulated elements in `s.sink[start..]` into
@@ -727,7 +732,7 @@ fn visit_grouping_rules<'a>(
     let matching = s
         .rules
         .iter()
-        .find(|&rule| (rule.effect)(content) == GroupingEffect::Trigger);
+        .find(|&rule| (rule.effect)(content, styles, true) == GroupingEffect::Trigger);
 
     // Try to continue or finish an existing grouping.
     let mut i = 0;
@@ -738,7 +743,7 @@ fn visit_grouping_rules<'a>(
         }
 
         // If the element can be added to the active grouping, do it.
-        let effect = (active.rule.effect)(content);
+        let effect = (active.rule.effect)(content, styles, false);
         if !active.interrupted && effect != GroupingEffect::Interrupt {
             active.contains_neutral |= effect == GroupingEffect::Neutral;
             s.sink.push((content, styles));
@@ -885,7 +890,7 @@ fn finish_innermost_grouping(s: &mut State) -> SourceResult<()> {
         let elems = s.store_slice(&s.sink[start..]);
         s.sink.truncate(start);
         for (is_neutral, slice) in
-            elems.group_by_key(|(c, _)| (rule.effect)(c) == GroupingEffect::Neutral)
+            elems.group_by_key(|(c, st)| (rule.effect)(c, *st, false) == GroupingEffect::Neutral)
         {
             if is_neutral {
                 for &(content, styles) in slice {
@@ -896,8 +901,8 @@ fn finish_innermost_grouping(s: &mut State) -> SourceResult<()> {
                 // `finish_grouping` only takes care of trimming trailing
                 // elements as usually a grouping cannot start without a trigger
                 // element.
-                let trimmed = slice.trim_start_matches(|(c, _)| {
-                    (rule.effect)(c) != GroupingEffect::Trigger
+                let trimmed = slice.trim_start_matches(|(c, st)| {
+                    (rule.effect)(c, *st, false) != GroupingEffect::Trigger
                 });
                 let split = slice.len() - trimmed.len();
                 for &(content, styles) in &slice[..split] {
@@ -929,7 +934,7 @@ fn finish_grouping(
     // Trim trailing non-trigger elements. At the start, they are already not
     // included precisely because they are not triggers.
     let trimmed = s.sink[start..]
-        .trim_end_matches(|(c, _)| (rule.effect)(c) != GroupingEffect::Trigger);
+        .trim_end_matches(|(c, st)| (rule.effect)(c, *st, false) != GroupingEffect::Trigger);
     let mut end = start + trimmed.len();
 
     // Tags that are opened within or at the start boundary of the grouping
@@ -1040,11 +1045,25 @@ static PAR_RULES: &[&GroupingRule] = &[&TEXTUAL, &CITES, &LIST, &ENUM, &TERMS];
 /// Grouping rules used in math realization.
 static MATH_RULES: &[&GroupingRule] = &[&CITES, &LIST, &ENUM, &TERMS];
 
+/// Whether the given styles put us into vertical writing mode.
+fn is_vertical(styles: StyleChain) -> bool {
+    styles.resolve(TextElem::dir).axis() == Axis::Y
+}
+
+/// Whether the content is a block that was produced by a `layout()` element.
+fn is_layout_block(content: &Content, styles: StyleChain) -> bool {
+    content
+        .to_packed::<BlockElem>()
+        .is_some_and(|elem| {
+            elem.body.get_ref(styles).as_ref().and_then(BlockBody::as_layout).is_some()
+        })
+}
+
 /// Groups adjacent textual elements for text show rule application.
 static TEXTUAL: GroupingRule = GroupingRule {
     priority: 3,
     tags: true,
-    effect: |content| {
+    effect: |content, _, _| {
         let elem = content.elem();
         // Note that `SymbolElem` converts into `TextElem` before textual show
         // rules run, and we apply textual rules to elements manually during
@@ -1070,7 +1089,7 @@ static TEXTUAL: GroupingRule = GroupingRule {
 static PAR: GroupingRule = GroupingRule {
     priority: 1,
     tags: true,
-    effect: |content| {
+    effect: |content, styles, starting| {
         let elem = content.elem();
         if elem == TextElem::ELEM
             || elem == HElem::ELEM
@@ -1078,6 +1097,12 @@ static PAR: GroupingRule = GroupingRule {
             || elem == SmartQuoteElem::ELEM
             || elem == InlineElem::ELEM
             || elem == BoxElem::ELEM
+            // In vertical writing mode, a `layout()` element may be used inline
+            // if it continues an existing paragraph: Its block is kept in the
+            // paragraph and laid out as an inline item that receives the width
+            // that is still available in its line. A `layout()` element that
+            // would start a paragraph stays block-level.
+            || (!starting && is_vertical(styles) && is_layout_block(content, styles))
         {
             GroupingEffect::Trigger
         } else if elem == SpaceElem::ELEM {
@@ -1100,7 +1125,7 @@ static PAR: GroupingRule = GroupingRule {
 static CITES: GroupingRule = GroupingRule {
     priority: 2,
     tags: false,
-    effect: |content| {
+    effect: |content, _, _| {
         let elem = content.elem();
         if elem == CiteElem::ELEM {
             GroupingEffect::Trigger
@@ -1130,7 +1155,7 @@ const fn list_like_grouping<T: ListLike>() -> GroupingRule {
     GroupingRule {
         priority: 2,
         tags: false,
-        effect: |content| {
+        effect: |content, _, _| {
             let elem = content.elem();
             if elem == T::Item::ELEM {
                 GroupingEffect::Trigger
@@ -1201,8 +1226,9 @@ fn is_fully_inline_or_neutral(s: &State) -> bool {
         && !s.saw_parbreak
         && let [grouping] = s.groupings.as_slice()
         && std::ptr::eq(grouping.rule, &PAR)
-        && s.sink[..grouping.start].iter().all(|(c, _)| {
-            c.is::<TagElem>() || (grouping.rule.effect)(c) == GroupingEffect::Neutral
+        && !s.sink[grouping.start..].iter().any(|(c, st)| is_layout_block(c, *st))
+        && s.sink[..grouping.start].iter().all(|(c, st)| {
+            c.is::<TagElem>() || (grouping.rule.effect)(c, *st, false) == GroupingEffect::Neutral
         })
     {
         true
@@ -1216,6 +1242,16 @@ fn finish_par(mut grouped: Grouped) -> SourceResult<()> {
     // Collapse unsupported spaces in-place.
     let (sink, start) = grouped.get_mut();
     collapse_spaces(sink, start);
+
+    // A group that consists only of `layout()` blocks (and tags) must keep
+    // its block-level semantics: We leave the elements in the sink instead of
+    // wrapping them in a paragraph.
+    let elems = grouped.get();
+    if elems.iter().any(|(c, s)| is_layout_block(c, *s))
+        && elems.iter().all(|(c, s)| c.is::<TagElem>() || is_layout_block(c, *s))
+    {
+        return Ok(());
+    }
 
     // Collect the children.
     let elems = grouped.get();

@@ -462,6 +462,23 @@ impl Default for BlockBody {
     }
 }
 
+impl BlockBody {
+    /// If this body was produced by a @layout call, returns the `layout`
+    /// element that created it.
+    ///
+    /// This allows layout code to treat such a block as an inline item in
+    /// vertical writing mode, where a block would otherwise start a new
+    /// column.
+    pub fn as_layout(&self) -> Option<&Packed<crate::layout::LayoutElem>> {
+        match self {
+            Self::MultiLayouter(callback) => {
+                callback.captured().to_packed::<crate::layout::LayoutElem>()
+            }
+            _ => None,
+        }
+    }
+}
+
 cast! {
     BlockBody,
     self => match self {
@@ -689,6 +706,11 @@ mod callbacks {
 
                 pub fn call(&self, $($param: $param_ty),*) -> $ret {
                     (self.f)(&self.captured, $($param),*)
+                }
+
+                /// The element that was captured by the callback.
+                pub fn captured(&self) -> &Content {
+                    &self.captured
                 }
             }
 
