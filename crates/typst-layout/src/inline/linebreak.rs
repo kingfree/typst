@@ -173,6 +173,17 @@ fn linebreak_simple<'a>(
     let mut start = 0;
     let mut last = None;
 
+    // With `text(kinsoku: "push-in")`, a line may be squeezed so that a
+    // character which may not start or end a line still fits onto it (追込み).
+    // Otherwise its natural width has to fit.
+    let fits = |attempt: &Line| {
+        let shrink = match p.config.kinsoku {
+            typst_library::text::Kinsoku::PushIn => attempt.shrinkability(),
+            typst_library::text::Kinsoku::PushOut => Abs::zero(),
+        };
+        width.fits(attempt.width - shrink)
+    };
+
     breakpoints(p, |end, breakpoint| {
         // Compute the line and its size.
         let mut attempt = line(engine, p, start..end, breakpoint, lines.last());
@@ -180,7 +191,7 @@ fn linebreak_simple<'a>(
         // If the line doesn't fit anymore, we push the last fitting attempt
         // into the stack and rebuild the line from the attempt's end. The
         // resulting line cannot be broken up further.
-        if !width.fits(attempt.width)
+        if !fits(&attempt)
             && let Some((last_attempt, last_end)) = last.take()
         {
             lines.push(last_attempt);
@@ -191,7 +202,7 @@ fn linebreak_simple<'a>(
         // Finish the current line if there is a mandatory line break (i.e. due
         // to "\n") or if the line doesn't fit horizontally already since then
         // no shorter line will be possible.
-        if breakpoint == Breakpoint::Mandatory || !width.fits(attempt.width) {
+        if breakpoint == Breakpoint::Mandatory || !fits(&attempt) {
             lines.push(attempt);
             start = end;
             last = None;

@@ -6,6 +6,7 @@ mod finalize;
 mod line;
 mod linebreak;
 mod prepare;
+mod punct;
 mod shaping;
 mod vertical;
 
@@ -30,7 +31,7 @@ use typst_library::model::{
     ListElem, ParElem, ParLine, ParLineMarker, TermsElem,
 };
 use typst_library::routines::{Arenas, Pair, RealizationKind};
-use typst_library::text::{Costs, Lang, TextElem, WritingMode};
+use typst_library::text::{Costs, Kinsoku, Lang, TextElem, WritingMode};
 use typst_library::{Library, World};
 use typst_utils::{LazyHash, Numeric, Protected, SliceExt};
 
@@ -364,6 +365,7 @@ fn configuration(
         dir,
         vertical,
         lr,
+        kinsoku: shared.get(TextElem::kinsoku),
         hyphenate: shared_get(children, shared, |s| s.get(TextElem::hyphenate))
             .map(|uniform| uniform.unwrap_or(justify)),
         lang: shared_get(children, shared, |s| s.get(TextElem::lang)),
@@ -423,6 +425,8 @@ struct Config {
     vertical: bool,
     /// Whether lines progress from left to right (`vertical-lr`).
     lr: bool,
+    /// How a line break that would violate the kinsoku rules is resolved.
+    kinsoku: Kinsoku,
     /// A uniform hyphenation setting (only `Some(_)` if it's the same for all
     /// children, otherwise `None`).
     hyphenate: Option<bool>,

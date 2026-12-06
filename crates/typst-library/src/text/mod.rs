@@ -587,6 +587,33 @@ pub struct TextElem {
     #[ghost]
     pub punct_adjust: PunctAdjust,
 
+    /// How a line break that would violate the kinsoku rules is resolved.
+    ///
+    /// - `{push-out}`: The punctuation at the start and end of a line keeps
+    ///   its desired width (half an em box), so that a character which may not
+    ///   start or end a line is moved to the next line (追出し). This is the
+    ///   default.
+    /// - `{push-in}`: The punctuation at the start and end of a line may be
+    ///   squeezed to zero, so that a character which may not start or end a
+    ///   line still fits onto the line (追込み).
+    ///
+    /// This is one of the two dimensions of kinsoku handling. The other is
+    /// @text.hanging-punctuation, which lets punctuation hang into the margin
+    /// instead of being compressed.
+    #[ghost]
+    pub kinsoku: Kinsoku,
+
+    /// Whether fullwidth CJK punctuation may hang into the margin at the end of
+    /// a line (ぶら下げ).
+    ///
+    /// Such a mark is not trimmed at the end of the line then; its whole em box
+    /// sticks out of the line, so that its ink protrudes by half an em box
+    /// (JLReq 3.1.9). This is off by default; @text.overhang covers the Latin
+    /// punctuation of the font's overhang table.
+    #[default(false)]
+    #[ghost]
+    pub hanging_punctuation: bool,
+
     /// Whether to hyphenate text to improve line breaking. When `{auto}`, text
     /// will be hyphenated if and only if justification is enabled.
     ///
@@ -1329,6 +1356,31 @@ pub enum PunctAdjust {
     /// Reading marks and paired punctuation take half an em box;
     /// sentence-final marks keep a full one.
     Half,
+}
+
+/// How a line break that would violate the kinsoku rules is resolved.
+#[derive(Debug, Default, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum Kinsoku {
+    /// The punctuation at the line boundary keeps its desired width and the
+    /// prohibited character is moved to the next line (追出し).
+    #[default]
+    PushOut,
+    /// The punctuation at the line boundary may be squeezed to zero so that
+    /// the prohibited character fits onto the line (追込み).
+    PushIn,
+}
+
+cast! {
+    Kinsoku,
+    self => match self {
+        Self::PushOut => "push-out".into_value(),
+        Self::PushIn => "push-in".into_value(),
+    },
+    v: Str => match v.as_str() {
+        "push-out" => Self::PushOut,
+        "push-in" => Self::PushIn,
+        _ => bail!("kinsoku must be \"push-out\" or \"push-in\""),
+    },
 }
 
 cast! {

@@ -963,6 +963,8 @@ eea7d17fbfee8232d8d9338f5c1406d8 justify-shrink-last-line
 d480a12a9cc58c6036d97b98f005c022 justify-variants
 b168604ecb5350e867adf55ba72b71eb justify-whitespace-adjustment
 040235abc52261731af7843b6b5ebce6 justify-without-justifiables
+130b8997718ec2325c642c7404e2660b kinsoku-hanging-punctuation
+f1093956d6918354fd70d217caaf24b4 kinsoku-push-in
 ba64292813e0d587d3af18573516be97 label-after-expression
 0d31df79aabe0eaf713d476635c2a562 label-after-parbreak
 ad0f5df544366cf4a48b7489185ef089 label-dynamic-show-set

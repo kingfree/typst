@@ -22,6 +22,7 @@ use typst_utils::{Numeric, SliceExt};
 use unicode_bidi::{BidiInfo, Level as BidiLevel};
 use unicode_script::{Script, UnicodeScript};
 
+use super::punct::{self, Class, Side, Spacing};
 use super::vertical::{self, Orientation, orientation_at, vertical_metrics};
 use super::{Item, Range, SpanMapper, decorate};
 use crate::modifiers::FrameModifyText;
@@ -249,6 +250,51 @@ impl ShapedGlyph {
             || self.c.is_ascii_digit()
     }
 
+    /// The class of the glyph if it is fullwidth CJK punctuation, by where its
+    /// ink sits within the em box.
+    pub fn punct_class(&self, style: CjkPunctStyle) -> Option<Class> {
+        if self.is_cjk_left_aligned_punctuation(style) {
+            Some(Class::Left)
+        } else if self.is_cjk_right_aligned_punctuation() {
+            Some(Class::Right)
+        } else if self.is_cjk_center_aligned_punctuation(style) {
+            Some(Class::Center)
+        } else {
+            None
+        }
+    }
+
+    /// Applies the spacing of the mark's position in the line: The advance
+    /// becomes `desired` and the mark may be shrunk to `min` and stretched to
+    /// `max` on the side that is free of ink.
+    pub fn apply_spacing(&mut self, spacing: Spacing, side: Side) {
+        let delta = spacing.desired - self.x_advance;
+        match side {
+            Side::Left => self.x_offset += delta,
+            Side::Right => {}
+            Side::Both => self.x_offset += delta / 2.0,
+        }
+        self.x_advance = spacing.desired;
+
+        // The other side keeps its adjustability.
+        let shrink = spacing.desired - spacing.min;
+        let stretch = spacing.max - spacing.desired;
+        match side {
+            Side::Left => {
+                self.adjustability.shrinkability.0 = shrink;
+                self.adjustability.stretchability.0 = stretch;
+            }
+            Side::Right => {
+                self.adjustability.shrinkability.1 = shrink;
+                self.adjustability.stretchability.1 = stretch;
+            }
+            Side::Both => {
+                self.adjustability.shrinkability = (shrink / 2.0, shrink / 2.0);
+                self.adjustability.stretchability = (stretch / 2.0, stretch / 2.0);
+            }
+        }
+    }
+
     /// The amount by which the glyph's advance width is allowed to be shrunk or
     /// stretched to improve justification.
     pub fn base_adjustability(
@@ -256,6 +302,7 @@ impl ShapedGlyph {
         style: CjkPunctStyle,
         limits: &JustificationLimits,
         stretchable: bool,
+        adjust: PunctAdjust,
     ) -> Adjustability {
         let width = self.x_advance;
 
@@ -286,21 +333,10 @@ impl ShapedGlyph {
                     ),
                 ),
             }
-        } else if self.is_cjk_left_aligned_punctuation(style) {
-            Adjustability {
-                stretchability: (Em::zero(), Em::zero()),
-                shrinkability: (Em::zero(), width / 2.0),
-            }
-        } else if self.is_cjk_right_aligned_punctuation() {
-            Adjustability {
-                stretchability: (Em::zero(), Em::zero()),
-                shrinkability: (width / 2.0, Em::zero()),
-            }
-        } else if self.is_cjk_center_aligned_punctuation(style) {
-            Adjustability {
-                stretchability: (Em::zero(), Em::zero()),
-                shrinkability: (width / 4.0, width / 4.0),
-            }
+        } else if let Some(class) = self.punct_class(style) {
+            // Fullwidth punctuation follows the spacing table: In the middle of
+            // a line it may be compressed to half an em box.
+            punct::mid_spacing(width, adjust).adjustability(class.side())
         } else if stretchable {
             Adjustability {
                 stretchability: (
@@ -1648,6 +1684,7 @@ fn ink_extent(glyph: &ShapedGlyph) -> Option<(Em, Em)> {
 fn calculate_adjustability(ctx: &mut ShapingContext) {
     let style = ctx.punct_style;
     let limits = ctx.styles.get(ParElem::justification_limits);
+    let adjust = ctx.styles.get_cloned(TextElem::punct_adjust);
 
     let mut glyphs = ctx.glyphs.iter_mut().peekable();
     while let Some(glyph) = glyphs.next() {
@@ -1656,7 +1693,8 @@ fn calculate_adjustability(ctx: &mut ShapingContext) {
         let stretchable =
             glyphs.peek().is_none_or(|next| glyph.range.start != next.range.start);
 
-        glyph.adjustability = glyph.base_adjustability(style, &limits, stretchable);
+        glyph.adjustability =
+            glyph.base_adjustability(style, &limits, stretchable, adjust);
     }
 
     // With `text.punct-adjust: solid`, fullwidth punctuation is never

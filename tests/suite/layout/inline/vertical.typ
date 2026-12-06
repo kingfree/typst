@@ -405,6 +405,22 @@ Tôi là người Việt Nam. Ý tưởng mới.
   assert.eq(measure(cluster * 4, width: 30pt).height, 10pt)
 }
 
+--- kinsoku-push-in paged ---
+// With `kinsoku: "push-in"`, the punctuation at the end of a line may be
+// squeezed so that one more character fits onto the line (追込み); with the
+// default `push-out` the character is moved to the next line (追出し).
+#set page(width: 102pt, height: 70pt, margin: 5pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt)
+#block(width: 92pt, stroke: 0.3pt + red)[甲乙丙丁戊己庚辛壬。癸子丑寅卯辰巳午未申酉戌亥。]
+#block(width: 92pt, stroke: 0.3pt + red, text(kinsoku: "push-in")[甲乙丙丁戊己庚辛壬。癸子丑寅卯辰巳午未申酉戌亥。])
+
+--- kinsoku-hanging-punctuation paged ---
+// With `hanging-punctuation`, the punctuation at the end of a line is not
+// trimmed; its whole em box sticks out of the line (ぶら下げ).
+#set page(width: 102pt, height: 70pt, margin: 5pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt)
+#block(width: 92pt, stroke: 0.3pt + red, text(hanging-punctuation: true)[甲乙丙丁戊己庚辛壬。癸子丑寅卯辰巳午未申酉戌亥。])
+
 --- vertical-page-logical-size paged ---
 // `page(inline-size:)` is the length of a line and `page(block-size:)` the
 // extent across the columns.

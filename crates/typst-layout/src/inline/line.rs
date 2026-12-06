@@ -193,8 +193,9 @@ pub fn line<'a>(
     // Deal with stretchability of glyphs at the end of the line.
     adjust_glyph_stretch_at_line_end(p, &mut items);
 
-    // Compute the line's width.
-    let width = items.iter().map(Item::natural_width).sum();
+    // Compute the line's width. Punctuation that hangs into the margin does
+    // not count towards it.
+    let width = items.iter().map(Item::natural_width).sum::<Abs>() - cjk_hang(&items);
 
     Line { items, width, justify, dash }
 }
@@ -365,12 +366,25 @@ fn adjust_cj_at_line_start(p: &Preparation, items: &mut Items) {
     let Some(shaped) = items.leading_text_mut() else { return };
     let Some(glyph) = shaped.glyphs.first() else { return };
 
-    if glyph.is_cjk_right_aligned_punctuation() {
-        // If the first glyph is a CJK punctuation, we want to
-        // shrink it.
+    let style = cjk_punct_style(shaped.lang, shaped.region);
+    let class = glyph.punct_class(style).filter(|c| *c == super::punct::Class::Right);
+    let adjust = shaped.styles.get_cloned(TextElem::punct_adjust);
+    let kinsoku = shaped.styles.get_cloned(TextElem::kinsoku);
+
+    if let Some(class) = class
+        && let Some(spacing) = super::punct::spacing(
+            class,
+            super::punct::Position::Start,
+            glyph.x_advance,
+            glyph.shrinkability().0,
+            adjust,
+            kinsoku,
+        )
+    {
+        // The half of the mark that is free of ink is trimmed at the start of
+        // the line; with `kinsoku: "push-in"` it may be squeezed further.
         let glyph = shaped.glyphs.to_mut().first_mut().unwrap();
-        let shrink = glyph.shrinkability().0;
-        glyph.shrink_left(shrink);
+        glyph.apply_spacing(spacing, class.side());
     } else if p.config.cjk_latin_spacing
         && !shaped.is_vertical()
         && glyph.is_cj_script()
@@ -397,22 +411,36 @@ fn adjust_cj_at_line_end(p: &Preparation, items: &mut Items) {
     // Deal with CJK punctuation at line ends.
     let style = cjk_punct_style(shaped.lang, shaped.region);
 
-    if glyph.is_cjk_left_aligned_punctuation(style) {
+    if let Some(class) = glyph.punct_class(style).filter(|c| *c == super::punct::Class::Left) {
+        // Punctuation that hangs into the margin keeps its full width.
+        let hangs = shaped.styles.get(TextElem::hanging_punctuation);
         // JIS X 4051 requires the half-width space after a full stop (句点類) to be kept even at
         // the end of a line; only the other punctuation may be set solid there (ベタ組).
         // JLReq 3.1.9 allows both, but JIS-based implementations like jlreq keep the space. This
         // is only applied in vertical writing mode, so that horizontal layout is unaffected.
-        if matches!(style, CjkPunctStyle::Jis)
+        let jis_stop = matches!(style, CjkPunctStyle::Jis)
             && shaped.is_vertical()
-            && matches!(glyph.c, '。' | '．')
+            && matches!(glyph.c, '。' | '．');
+        let adjust = shaped.styles.get_cloned(TextElem::punct_adjust);
+        let kinsoku = shaped.styles.get_cloned(TextElem::kinsoku);
+
+        if !hangs
+            && !jis_stop
+            && let Some(spacing) = super::punct::spacing(
+                class,
+                super::punct::Position::End,
+                glyph.x_advance,
+                glyph.shrinkability().1,
+                adjust,
+                kinsoku,
+            )
         {
-            return;
+            // The half of the mark that is free of ink is trimmed at the end
+            // of the line; with `kinsoku: "push-in"` it may be squeezed
+            // further.
+            let glyph = shaped.glyphs.to_mut().last_mut().unwrap();
+            glyph.apply_spacing(spacing, class.side());
         }
-        // If the last glyph is a CJK punctuation, we want to
-        // shrink it.
-        let shrink = glyph.shrinkability().1;
-        let punct = shaped.glyphs.to_mut().last_mut().unwrap();
-        punct.shrink_right(shrink);
     } else if p.config.cjk_latin_spacing
         && glyph.is_cj_script()
         && (glyph.x_advance - glyph.x_offset) > Em::one()
@@ -424,6 +452,24 @@ fn adjust_cj_at_line_end(p: &Preparation, items: &mut Items) {
         glyph.x_advance -= shrink;
         glyph.adjustability.shrinkability.1 = Em::zero();
     }
+}
+
+/// How much the line's last glyph hangs into the margin when it is fullwidth
+/// CJK punctuation and `text.hanging-punctuation` is enabled.
+///
+/// Such a mark is not trimmed at the end of the line; its whole em box sticks
+/// out of the line instead, so that its ink protrudes by half an em box.
+fn cjk_hang(items: &Items) -> Abs {
+    let Some(text) = items.trailing_text() else { return Abs::zero() };
+    let Some(glyph) = text.glyphs.last() else { return Abs::zero() };
+    if !text.dir.is_positive() || !text.styles.get(TextElem::hanging_punctuation) {
+        return Abs::zero();
+    }
+    let style = cjk_punct_style(text.lang, text.region);
+    if !glyph.is_cjk_left_aligned_punctuation(style) {
+        return Abs::zero();
+    }
+    glyph.x_advance.at(glyph.size)
 }
 
 /// Remove tracking from the last glyph if it has been applied.

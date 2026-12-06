@@ -15,7 +15,7 @@
 | 字形 | CJK 字符正立，走字体的 `vert` 竖排字形；标点、括号、长音符、小書き仮名由字体负责 |
 | 拉丁/数字 | 连续 2 个及以上字符按词侧排（顺时针转 90°）；单个字符与全角字母正立 |
 | 行内盒 / 块级元素 | 按横排排好后整体顺时针转 90°（图表、表格、公式在竖排里的惯用处理），并居中于列轴 |
-| 断行 / 禁则 / 两端对齐 / 标点挤压 | 完全复用横排流水线（UAX #14 + typst 的 CJK 规则） |
+| 断行 / 禁则 / 两端对齐 / 标点挤压 | 完全复用横排流水线（UAX #14 + typst 的 CJK 规则）。约物间距按「位置 × 最小 / 希望 / 最大」三值表建模（`inline/punct.rs`）；禁则分两条维度：`text(kinsoku:)` 决定断行时是推入（追込み）还是推出（追出し），`text(hanging-punctuation:)` 决定行末全角标点是否悬挂（ぶら下げ） |
 | 页面 | `binding` 默认 `right`（右綴じ），`vertical-lr` 下默认 `left`；`margin: (inside:, outside:)` 奇偶页镜像 |
 | 页眉 / 页脚 / 页码 | 横排，位于天头 / 地脚 |
 | 页级分栏 | `page(columns: n)` 支持：栏沿 block 轴堆叠，首栏在右 |
@@ -56,18 +56,20 @@ v = 块的推进方向      →   −X（向左）
 
 | 文件 | 改动 |
 |---|---|
-| `crates/typst-library/src/text/mod.rs` | 新增 `writing-mode`（`horizontal-tb` / `vertical-rl` / `vertical-lr`）；`dir` 只保留 `ltr` / `rtl`，竖向值报错并提示改用 `writing-mode` |
+| `crates/typst-library/src/text/mod.rs` | 新增 `writing-mode`（`horizontal-tb` / `vertical-rl` / `vertical-lr`）、`kinsoku`（`push-out` / `push-in`）、`hanging-punctuation`；`dir` 只保留 `ltr` / `rtl`，竖向值报错并提示改用 `writing-mode` |
 | `crates/typst-layout/src/inline/vertical.rs`（新） | 朝向判定、竖排度量、竖排成帧、装饰线、基线位移、竖排字形回退判定；`vertical-lr` 下正立段用镜像组、侧排段用 `flip_y` |
-| `crates/typst-layout/src/inline/shaping.rs` | `ShapedText` 加 `sideways` 字段与 `is_vertical()`；按朝向切分 run；自上而下整形；缺 `vert` 时把需要旋转的字符改判为侧排 |
+| `crates/typst-layout/src/inline/shaping.rs` | `ShapedText` 加 `sideways` 字段与 `is_vertical()`；按朝向切分 run；自上而下整形；缺 `vert` 时把需要旋转的字符改判为侧排；约物类别 `punct_class` 与 `apply_spacing`（行中可调性来自三值表） |
+| `crates/typst-layout/src/inline/punct.rs`（新） | 约物三值表：`Spacing { min, desired, max }` × `Position { Start, Mid, End }` × 类别（墨迹在左 / 右 / 中）；行中可压到半格，行首行末裁掉无墨迹的半格，`push-in` 时可再压到零 |
 | `crates/typst-layout/src/inline/deco.rs` | 新增 `decorate_vertical`：按行的 em 盒画装饰线（underline / overline 在 block 轴起点 / 终点一侧，strike 穿轴；落在列的哪一侧由页面变换决定） |
-| `crates/typst-layout/src/inline/mod.rs` | `Config.vertical` / `Config.lr` |
-| `crates/typst-layout/src/inline/line.rs` | 行内盒在竖排下居中于列轴；行首不再把竖排原点偏移当作 CJK–拉丁间距；`vertical-lr` 下非文本行内项 `flip_y` |
+| `crates/typst-layout/src/inline/mod.rs` | `Config.vertical` / `Config.lr` / `Config.kinsoku` |
+| `crates/typst-layout/src/inline/line.rs` | 行内盒在竖排下居中于列轴；行首不再把竖排原点偏移当作 CJK–拉丁间距；`vertical-lr` 下非文本行内项 `flip_y`；行首 / 行末按三值表裁剪约物；`hanging-punctuation` 时行末全角标点不裁剪、其宽度不计入行宽 |
 | `crates/typst-layout/src/flow/mod.rs` | `Config.vertical`；`ColumnConfig` 增加 `extent`（竖排下段沿 block 轴切分）；横竖混排：线程局部标记（周围书写模式）+ `Coordinates`（转置区域、排完用 `to_page` / `from_page` 变回来）；`mirror` / `flip_y` |
 | `crates/typst-layout/src/flow/block.rs` | 带原生 `layout` 的块（`MultiLayouter`）按自身书写模式转置；`SingleLayouter`（形状 / 图片 / 变换）留在周围坐标系 |
 | `crates/typst-layout/src/flow/compose.rs` | `page_contents` 按分栏轴统一处理：竖排的段組み（段沿 block 轴堆叠 + 段间分隔线） |
 | `crates/typst-layout/src/pages/run.rs` | 区域转置 + `to_page`（`vertical-rl` 旋转、`vertical-lr` 镜像）；页眉页脚强制横排并在**页面坐标系**里排版；页级分栏与 `columns()` 走同一套 block 轴分栏（支持 `balanced` / `separator`） |
 | `crates/typst-html/src/document.rs` | 竖排下拒绝 HTML 导出 |
-| `tests/suite/layout/inline/vertical.typ`（新） | 26 个竖排测试 |
+| `tests/suite/layout/inline/linebreak.rs` | `kinsoku: "push-in"` 时简单断行器允许把行压到可调宽度（追込み） |
+| `tests/suite/layout/inline/vertical.typ`（新） | 28 个竖排测试 |
 | `tests/src/run.rs` | 测试框架：Windows 无符号链接权限时退化为复制（与竖排无关，可单独上游） |
 | `tools/vo-intersect.py` | 由 UCD `VerticalOrientation.txt` 生成 `is_rotated_upright` 的字符表 |
 
@@ -156,11 +158,11 @@ cargo test --release -p typst-tests --test tests -- -p tests/suite/layout/inline
 cargo test --release -p typst-tests --test tests -- --no-report     # 全量回归
 ```
 
-全量 3966 项集成测试通过（横排路径零行为变化）；竖排测试 26 项（基础、标点、
+全量 3968 项集成测试通过（横排路径零行为变化）；竖排测试 28 项（基础、标点、
 跨回退边界的连续标点、侧排、页级分栏、`columns()`、`columns()` 分隔线、行内盒、
 装饰线、基线位移、竖排字形回退、竖排 Presentation Form、韩文、NFD 韩文、单字符、
 越南语、`dir` 竖向报错、逻辑属性、横竖混排两个方向、表格转置、页面逻辑尺寸、
-`vertical-lr` 的基础 / 侧排 / 装饰线 / 横竖混排、契丹小字断行）。
+`vertical-lr` 的基础 / 侧排 / 装饰线 / 横竖混排、契丹小字断行、禁则推入与悬挂）。
 
 ## 6. 与上游同步
 
