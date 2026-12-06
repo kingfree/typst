@@ -11,7 +11,7 @@ use crate::foundations::{
 };
 use crate::introspection::{Count, Counter, CounterUpdate};
 use crate::layout::{Axis, BlockElem, Em, Length};
-use crate::model::{Numbering, Outlinable, Refable, Supplement};
+use crate::model::{Numbering, Outlinable, Refable, Supplement, suppress_footnotes};
 use crate::text::{FontWeight, LocalName, TextElem, TextSize};
 
 /// A section heading.
@@ -370,7 +370,10 @@ impl Outlinable for Packed<HeadingElem> {
     }
 
     fn body(&self) -> Content {
-        self.body.clone()
+        // Footnotes in a heading must not reappear in the outline entry: The
+        // marker belongs to the heading itself and the note is already laid out
+        // at the bottom of the heading's page.
+        suppress_footnotes(self.body.clone())
     }
 }
 

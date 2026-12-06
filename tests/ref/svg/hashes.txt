@@ -622,6 +622,10 @@ f3cbcee252b6b9dc345d79e0a36b3dcf grid-subheaders-too-large-non-repeating-orphan-
 676e9abcadbf9172b654f68fb19ba332 grid-trailing-linebreak-region-overflow
 a7befbee2132fb777c29a5dc85db391f heading-basic
 dc28daaf76c15f2b6f972ee902ce81d9 heading-block
+bfdfd1569f35fbdf57e548205157fcb6 heading-footnote
+75811d969ffd2b3ca07d00fdaae2a3d1 heading-footnote-multiple
+affa3ff65005906b7886ac5cd3836f68 heading-footnote-reset-page
+c76907ce8303fdc3bf0fef263eb5ceca heading-footnote-vertical
 3269c839c33c0755d60576c1f27b9d11 heading-hanging-indent-auto
 baf0d8f18155204999c4f79e3a445612 heading-hanging-indent-auto-center-align
 a1608c898a62c0c8b7f842faea44387c heading-hanging-indent-auto-cj-punct
@@ -1476,6 +1480,10 @@ a9e2cbaf2d9487b3e7f7ca3148310691 numbers
 d7223432685a24c1d73db0f2a6be8194 ops-add-content
 ffbe86dcbd674321a7b756adb11d9ab5 ops-multiply-inf-with-length
 142def89713363da124e621d9ece4ff8 outline-bookmark
+9564a56667cf91e9475b19d60184fa5d outline-columns
+efca5f5597fbb9488cc4a73631be95f0 outline-columns-one
+6e4462ce6af9ae5b0506b847f492cecd outline-columns-vertical-block
+5f7598bc7369b2bb5be8b3f49164f995 outline-columns-vertical-inline
 9deeab0afd7655c3a2b71e94e62f3e6b outline-entry
 8f478b1c890bbc9f687d765015739bee outline-entry-complex
 9b9c0691bbde33d8a7bd802255da01dd outline-entry-inner
@@ -1487,6 +1495,8 @@ e839f162b57dd8002fb57267067ffa56 outline-heading-start-of-page
 6aa383c28235bc36397342bd1c358220 outline-indent-auto-no-prefix
 079ba5e27a93e2ce6f65d96f66f7b3ef outline-indent-fixed
 d55fac24c68fa942df79c7a72a40c6cf outline-indent-func
+8d46b6877a2fff53072ce6b2f3e91005 outline-indent-horizontal
+c075039eb5d952bbfa4109a128bbfc26 outline-indent-vertical
 b20c1323451166482ad0a5b3df771456 outline-indent-zero
 4d75db699f71f9b3f452b3c92c2a8f12 outline-par
 12cc45c21ce7f102e964bbaa53f02fca outline-spacing

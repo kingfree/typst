@@ -47,6 +47,7 @@ aedfe180f59a9463e715ae5587a5ef34 grid-headers
 a2c6af5f2ff65534067dc2e2e2f49cc6 grid-tags-internal-grid-layout-breaking-bibliography
 2babf3c56121b182a8f1f45411eeacba grid-tags-rowspan
 6d93d5637c6dd5edc2ccca24509367d3 grid-tags-rowspan-split-3
+0c3046f5da60d3d1c803be20e9120bad heading-footnote-tags
 823b53d909fa38c71d03bf35b4ba1a44 heading-offset
 c5c5effc40e0e84c792e22d66fc28a9d heading-tags-basic
 ccf6779f5948fdcd0fd5f59366acb514 heading-tags-complex

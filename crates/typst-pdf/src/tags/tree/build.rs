@@ -37,7 +37,7 @@ use typst_library::model::{
     FootnoteEntry, FormButton, FormCheckbox, FormChoice, FormRadioButton, FormSignature,
     FormTextbox, HeadingElem, LinkMarker, ListElem, Outlinable, OutlineEntry, ParElem,
     PdfMarkerTag, PdfMarkerTagKind, QuoteElem, StrongElem, TableCell, TableElem,
-    TermsElem, TitleElem,
+    TermsElem, TitleElem, plain_text_without_footnotes,
 };
 use typst_library::text::{
     HighlightElem, OverlineElem, RawElem, RawLine, StrikeElem, SubElem, SuperElem,
@@ -465,7 +465,8 @@ fn progress_tree_start(tree: &mut TreeBuilder, elem: &Content) -> GroupId {
         push_located(tree, elem, kind)
     } else if let Some(heading) = elem.to_packed::<HeadingElem>() {
         let level = heading.level().try_into().unwrap_or(NonZeroU16::MAX);
-        let title = heading.body.plain_text().to_string();
+        // Footnotes in the heading are not part of its title.
+        let title = plain_text_without_footnotes(&heading.body).to_string();
         if title.is_empty()
             && let Some(accessibility) = tree.options.validators().accessibility()
         {

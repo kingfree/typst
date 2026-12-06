@@ -1,4 +1,5 @@
 use std::num::NonZeroUsize;
+use std::ops::ControlFlow;
 use std::str::FromStr;
 
 use ecow::{EcoString, eco_format};
@@ -8,8 +9,8 @@ use typst_utils::{NonZeroExt, singleton};
 use crate::diag::{At, SourceResult, StrResult, bail};
 use crate::engine::Engine;
 use crate::foundations::{
-    Content, Label, NativeElement, Packed, ShowSet, Smart, Str, StyleChain, Styles, cast,
-    elem, scope,
+    Content, Label, NativeElement, Packed, PlainText, SequenceElem, ShowSet, Smart, Str,
+    StyleChain, StyledElem, Styles, Value, cast, elem, scope,
 };
 use crate::introspection::{
     Count, Counter, CounterUpdate, Location, QueryLabelIntrospection,
@@ -373,6 +374,103 @@ impl FootnoteContainer {
 /// that's not needed anymore.
 #[elem(Locatable)]
 pub struct FootnoteMarker {}
+
+/// Internal style marker for regions in which footnotes are dropped.
+///
+/// This is used where the body of an element is reproduced for reference
+/// purposes (currently: the body of a heading in an outline entry), where
+/// neither the footnote's marker nor its entry at the bottom of the page
+/// should show up again.
+#[elem]
+pub struct FootnoteSuppress {
+    /// Whether footnotes within the styled content are dropped.
+    #[internal]
+    #[ghost]
+    pub enabled: bool,
+}
+
+/// Whether the content contains a footnote at any depth.
+pub fn contains_footnote(content: &Content) -> bool {
+    content
+        .traverse(&mut |element| {
+            if element.is::<FootnoteElem>() {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        })
+        .is_break()
+}
+
+/// The plain text of the content, without the text of footnotes.
+///
+/// This is like [`Content::plain_text`], except that footnotes (and thus
+/// their bodies) are skipped entirely.
+pub fn plain_text_without_footnotes(content: &Content) -> EcoString {
+    fn walk(content: &Content, text: &mut EcoString) {
+        if content.is::<FootnoteElem>() {
+            return;
+        }
+
+        if let Some(textable) = content.with::<dyn PlainText>() {
+            textable.plain_text(text);
+        }
+
+        for (_, value) in content.fields() {
+            walk_value(value, text);
+        }
+    }
+
+    fn walk_value(value: Value, text: &mut EcoString) {
+        match value {
+            Value::Content(content) => walk(&content, text),
+            Value::Array(array) => {
+                for value in array {
+                    walk_value(value, text);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut text = EcoString::new();
+    walk(content, &mut text);
+    text
+}
+
+/// Prepares content that reproduces an element's body (e.g. an outline entry)
+/// so that footnotes within it don't show up a second time.
+///
+/// Footnotes that can be reached structurally are removed outright, so that
+/// they also don't contribute to the content's plain text. Any remaining ones
+/// (e.g. nested in an element whose fields we cannot rewrite generically) are
+/// dropped during realization through the [`FootnoteSuppress`] style.
+pub fn suppress_footnotes(content: Content) -> Content {
+    if !contains_footnote(&content) {
+        return content;
+    }
+
+    let mut content = content;
+    strip_footnotes(&mut content);
+
+    let mut styles = Styles::new();
+    styles.set(FootnoteSuppress::enabled, true);
+    content.styled_with_map(styles)
+}
+
+/// Removes all footnotes that are reachable through sequences and styled
+/// elements.
+fn strip_footnotes(content: &mut Content) {
+    if content.is::<FootnoteElem>() {
+        *content = Content::empty();
+    } else if let Some(sequence) = content.to_packed_mut::<SequenceElem>() {
+        for child in sequence.children.iter_mut() {
+            strip_footnotes(child);
+        }
+    } else if let Some(styled) = content.to_packed_mut::<StyledElem>() {
+        strip_footnotes(&mut styled.child);
+    }
+}
 
 /// When to reset the footnote numbering.
 #[derive(Debug, Default, Copy, Clone, Eq, PartialEq, Hash)]

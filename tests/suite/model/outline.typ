@@ -369,3 +369,130 @@ A
 #heading("B", level: 2, outlined: false, bookmarked: false)
 #heading("C", level: 3, outlined: false, bookmarked: false)
 === C
+
+--- outline-columns paged ---
+// The title spans all columns, the entries flow into two columns and the
+// page numbers are aligned at the end of each line.
+#set page(width: 240pt, height: 120pt)
+#set heading(numbering: "1.")
+#set columns(gutter: 12pt)
+
+#outline(columns: 2, title: [Contents])
+
+#show heading: none
+= Alpha
+== Alpha one
+== Alpha two
+= Beta
+== Beta one
+= Gamma
+== Gamma one
+
+--- outline-columns-one paged ---
+// With `columns: 1`, no column container is inserted and the layout is
+// identical to a plain outline.
+#set page(width: 240pt, height: 120pt)
+#set heading(numbering: "1.")
+
+#outline(columns: 1, title: [Contents])
+
+#show heading: none
+= Alpha
+== Alpha one
+== Alpha two
+= Beta
+== Beta one
+= Gamma
+== Gamma one
+
+--- outline-columns-vertical-inline paged ---
+// In vertical writing mode, `columns-axis: "inline"` splits the entries into
+// two bands that lie above each other; within a band, the columns still run
+// from right to left.
+#set page(width: 120pt, height: 120pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set columns(gutter: 6pt)
+
+#outline(columns: 2, columns-axis: "inline", title: none)
+
+#show heading: none
+= 巻一
+== 篇一
+== 篇二
+= 巻二
+== 篇三
+= 巻三
+== 篇四
+
+--- outline-columns-vertical-block paged ---
+// In vertical writing mode, `columns-axis: "block"` splits the entries into
+// two columns that lie next to each other, the first one on the right.
+#set page(width: 120pt, height: 120pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set columns(gutter: 6pt)
+
+#outline(columns: 2, columns-axis: "block", title: none)
+
+#show heading: none
+= 巻一
+== 篇一
+== 篇二
+= 巻二
+== 篇三
+= 巻三
+== 篇四
+
+--- outline-indent-vertical paged ---
+// In vertical writing mode, the level indent sinks the entry along the line
+// direction, just like a first-line indent does in horizontal writing mode. It
+// must not add any space before the entry's column.
+#set page(width: 120pt, height: 120pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt)
+#show heading: none
+#show outline.entry: it => it.indented(it.prefix(), {
+  [#metadata(it.level) <e>]
+  it.body()
+})
+
+#outline(title: none, indent: 1em)
+
+= 巻一
+== 篇一
+= 巻二
+
+#context {
+  let (a, b, c) = query(<e>).map(m => m.location().position())
+  // The second-level entry starts one em lower along the line, while the
+  // first-level entries start at the same height.
+  test(b.y - a.y, 10pt)
+  test(c.y - a.y, 0pt)
+  // All columns advance by the same amount, so the indent does not push the
+  // entry's column along the block axis.
+  test(a.x - b.x, (a.x - c.x) / 2)
+}
+
+--- outline-indent-horizontal paged ---
+// In horizontal writing mode, the level indent is applied at the line start and
+// the entries stack along the block axis.
+#set page(width: 150pt, height: 100pt, margin: 10pt)
+#set text(size: 10pt)
+#set par(leading: 5pt)
+#show heading: none
+#show outline.entry: it => it.indented(it.prefix(), {
+  [#metadata(it.level) <e>]
+  it.body()
+})
+
+#outline(title: none, indent: 1em)
+
+= A
+== B
+= C
+
+#context {
+  let (a, b, c) = query(<e>).map(m => m.location().position())
+  test(b.x - a.x, 10pt)
+  test(c.x - a.x, 0pt)
+  test(b.y - a.y, (c.y - a.y) / 2)
+}

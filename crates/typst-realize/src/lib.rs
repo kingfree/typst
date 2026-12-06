@@ -27,8 +27,8 @@ use typst_library::layout::{
 };
 use typst_library::math::{EquationElem, Mathy};
 use typst_library::model::{
-    CiteElem, CiteGroup, DocumentElem, EnumElem, ListElem, ListItemLike, ListLike,
-    ParElem, ParbreakElem, TermsElem,
+    CiteElem, CiteGroup, DocumentElem, EnumElem, FootnoteElem, FootnoteSuppress, ListElem,
+    ListItemLike, ListLike, ParElem, ParbreakElem, TermsElem,
 };
 use typst_library::routines::{Arenas, FragmentKind, Pair, RealizationKind};
 use typst_library::text::{LinebreakElem, SmartQuoteElem, SpaceElem, TextElem};
@@ -247,6 +247,15 @@ fn visit<'a>(
     // Tags can always simply be pushed.
     if content.is::<TagElem>() {
         s.sink.push((content, styles));
+        return Ok(());
+    }
+
+    // Footnotes are dropped entirely within content that suppresses them (e.g.
+    // the body of a heading that is reproduced in an outline entry). This must
+    // happen before preparation, so that no location and no tags are created
+    // for the footnote and thus no entry is queued for the page and no
+    // counter update is recorded.
+    if content.is::<FootnoteElem>() && styles.get(FootnoteSuppress::enabled) {
         return Ok(());
     }
 

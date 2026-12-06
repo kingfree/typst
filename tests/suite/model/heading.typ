@@ -188,3 +188,72 @@ Cannot be used as @intro
 })
 
 = A
+
+--- heading-footnote paged ---
+// A footnote in a heading is laid out at the bottom of the page like any
+// other footnote, while the outline entry only contains the heading's text.
+#set page(width: 180pt, height: 110pt, margin: 10pt)
+#outline(title: none)
+#pagebreak()
+= Heading#footnote[Note]
+Body text.
+
+--- heading-footnote-multiple paged ---
+// Multiple footnotes in a single heading.
+#set page(width: 180pt, height: 130pt, margin: 10pt)
+#outline(title: none)
+#pagebreak()
+= Heading#footnote[First]#footnote[Second]#footnote[Third]
+Body text.
+
+--- heading-footnote-reset-page paged ---
+// With `footnote(reset: "page")`, footnotes in headings on different pages
+// are numbered per page, and the outline does not consume any numbers.
+#set page(width: 180pt, height: 100pt, margin: 10pt)
+#set footnote(reset: "page")
+#outline(title: none)
+#pagebreak()
+= First#footnote[Note one]
+#pagebreak()
+= Second#footnote[Note two]
+
+--- heading-footnote-vertical paged ---
+// The same in vertical writing mode.
+#set page(width: 110pt, height: 130pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#outline(title: none)
+#pagebreak()
+= 標題#footnote[註]
+本文。
+
+--- heading-footnote-outline-body eval ---
+// The body of a heading in an outline entry must not contain its footnotes.
+#let contains-footnote(c) = {
+  if type(c) != content { return false }
+  if c.func() == footnote { return true }
+  for f in ("children", "child", "body") {
+    if c.has(f) {
+      let v = c.at(f)
+      if type(v) == array {
+        if v.any(contains-footnote) { return true }
+      } else if contains-footnote(v) {
+        return true
+      }
+    }
+  }
+  false
+}
+
+#let with-note = heading[Title#footnote[Note]]
+#assert(not contains-footnote(outline.entry(1, with-note).body()))
+
+// Headings without footnotes are passed through unchanged.
+#let without-note = heading[Title]
+#assert.eq(outline.entry(1, without-note).body(), without-note.body)
+
+--- heading-footnote-tags pdftags ---
+// The heading's title in the tag tree must not contain the footnote's text and
+// the footnote must only be realized once.
+#set pdf(standard: "ua-1")
+= Heading#footnote[Note]
+Body text.

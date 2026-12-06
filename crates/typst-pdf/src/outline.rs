@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 use krilla::outline::{Outline as KrillaOutline, OutlineNode as KrillaOutlineNode};
 use typst_library::foundations::{NativeElement, Packed, StyleChain};
 use typst_library::introspection::{Introspector, PagedPosition};
-use typst_library::model::{HeadingElem, OutlineNode};
+use typst_library::model::{HeadingElem, OutlineNode, plain_text_without_footnotes};
 use typst_utils::NonZeroExt;
 
 use crate::convert::GlobalContext;
@@ -64,8 +64,9 @@ fn convert_node(
         .position(loc)
         .unwrap_or(PagedPosition::ORIGIN);
 
-    // Prepend the numbers to the title if they exist.
-    let text = node.entry.body.plain_text();
+    // Prepend the numbers to the title if they exist. Footnotes in the
+    // heading are not part of the bookmark's title.
+    let text = plain_text_without_footnotes(&node.entry.body);
     let title = match &node.entry.numbers {
         Some(num) => format!("{num} {text}"),
         None => text.to_string(),

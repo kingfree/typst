@@ -1,3 +1,5 @@
+use std::num::NonZeroUsize;
+
 use comemo::Track;
 use ecow::{EcoString, EcoVec, eco_format};
 use smallvec::smallvec;
@@ -437,7 +439,20 @@ const OUTLINE_RULE: ShowFn<OutlineElem> = |elem, engine, styles| {
 
     let title = elem.realize_title(styles);
     let tree = elem.realize_tree(engine, styles)?;
-    let body = convert_list(tree);
+    let mut body = convert_list(tree);
+
+    // The title always spans all columns, so only the entries go into the
+    // column container. With a single column, nothing is wrapped at all, so
+    // that the layout is bit-for-bit the same as before.
+    let count = elem.columns.get(styles);
+    if count > 1 {
+        body = ColumnsElem::new(body)
+            .with_count(NonZeroUsize::new(count).unwrap())
+            .with_axis(elem.columns_axis.get(styles))
+            .pack()
+            .spanned(elem.span());
+    }
+
     Ok(Content::sequence(title.into_iter().chain(Some(body))))
 };
 

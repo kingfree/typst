@@ -17,8 +17,8 @@ use crate::introspection::{
     QueryIntrospection,
 };
 use crate::layout::{
-    Abs, Axes, BlockBody, BlockElem, BoxElem, Dir, Em, Fr, HElem, Length, Region, Rel,
-    RepeatElem, Sides,
+    Abs, Axes, Axis, BlockBody, BlockElem, BoxElem, ColumnAxis, Dir, Em, Fr, HElem, Length,
+    Region, Rel, RepeatElem, Side, Sides,
 };
 use crate::model::{HeadingElem, NumberingPattern, ParElem, PdfMarkerTag, Refable};
 use crate::text::{LocalName, SpaceElem, TextElem};
@@ -243,6 +243,43 @@ pub struct OutlineElem {
     /// = Testing and integration
     /// ```
     pub indent: LooselySpanned<Smart<OutlineIndent>>,
+
+    /// The number of columns the outline's entries are laid out in.
+    ///
+    /// The outline's @outline.title[title] always spans all columns. With
+    /// `{1}` (the default), the entries are laid out as usual, without any
+    /// column container in between.
+    ///
+    /// ```example
+    /// #set heading(numbering: "1.")
+    /// #outline(columns: 2, title: none)
+    ///
+    /// = Introduction
+    /// = Methods
+    /// = Results
+    /// = Discussion
+    /// ```
+    #[default(1)]
+    pub columns: usize,
+
+    /// The axis along which the entries are split into `columns` columns.
+    ///
+    /// This has the same meaning as the @columns.axis[`axis` parameter] of
+    /// the `columns` function:
+    ///
+    /// - `{auto}`: The entries are split along the inline axis in horizontal
+    ///   writing mode and along the block axis in vertical writing mode.
+    /// - `{block}`: The entries are always split along the block axis. In
+    ///   vertical writing mode, this produces columns that lie next to each
+    ///   other (左右分栏).
+    /// - `{inline}`: The entries are always split along the inline axis. In
+    ///   vertical writing mode, this produces bands that lie above each other
+    ///   (上下分栏).
+    ///
+    /// The gutter between the columns can be adjusted with a
+    /// `{set columns(gutter: …)}` rule.
+    #[default(ColumnAxis::Auto)]
+    pub columns_axis: ColumnAxis,
 }
 
 #[scope]
@@ -602,8 +639,19 @@ impl OutlineEntry {
             inner
         };
 
+        // The indent is applied as a block inset on the side at which the line
+        // starts. In vertical writing mode, the flow is laid out in a transposed
+        // coordinate system in which the inline axis runs along `x` and the block
+        // axis along `y` (see `pages/run.rs`), and the inline layout always uses
+        // `ltr` in that frame (see `inline/mod.rs`). There, `dir.start()` would be
+        // `top` or `bottom` and thus push the entry along the block axis instead
+        // of indenting its line start, so we use the start of the transposed
+        // inline axis in that case.
+        let dir = styles.resolve(TextElem::dir);
+        let start = if dir.axis() == Axis::Y { Side::Left } else { dir.start() };
+
         let inset = Sides::default().with(
-            styles.resolve(TextElem::dir).start(),
+            start,
             Some(base_indent + Rel::from(hanging_indent.unwrap_or_default())),
         );
 
