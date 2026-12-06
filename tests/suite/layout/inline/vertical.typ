@@ -348,6 +348,63 @@ Tôi là người Việt Nam. Ý tưởng mới.
   #table(columns: 2, [甲], [乙], [丙], [丁])
 ]
 
+--- vertical-lr paged ---
+// In `vertical-lr`, lines run from top to bottom and progress from left to
+// right. Glyphs are set upright with the font's vertical alternates, just
+// like in `vertical-rl`.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-lr")
+#set par(leading: 5pt, justify: true, first-line-indent: 1em)
+吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。
+
+--- vertical-lr-sideways paged ---
+// Latin words and numbers of two or more characters are rotated sideways and
+// single characters are set upright. The page transform of `vertical-lr`
+// mirrors the frame, which the sideways runs compensate for.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-lr")
+#set par(leading: 5pt, justify: true)
+ＡＢＣやPDF、TeX 2026年版。1月。
+
+--- vertical-lr-decoration paged ---
+// Decorations are mirrored in `vertical-lr`: underlines are on the left of the
+// column and overlines on the right, because the block axis points to the
+// right.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-lr")
+#underline[甲乙]#overline[丙丁]#strike[戊己]
+
+--- vertical-lr-mixed paged ---
+// Horizontal content inside a `vertical-lr` flow is mirrored into the
+// transposed frame, so that it stands upright on the page.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-lr")
+縦組みの文。
+#block[
+  #set text(writing-mode: "horizontal-tb")
+  横排の文。
+]
+
+--- vertical-khitan paged ---
+// Warning: character `𘬀` (U+18B00) is missing from the font family `Noto Serif CJK JP`
+// Hint: the character will be rendered as a missing glyph
+// Warning: character `𘬁` (U+18B01) is missing from the font family `Noto Serif CJK JP`
+// Hint: the character will be rendered as a missing glyph
+// Warning: character `𘬂` (U+18B02) is missing from the font family `Noto Serif CJK JP`
+// Hint: the character will be rendered as a missing glyph
+// Khitan small script is written in vertical columns. Its words are clusters
+// of two to eight characters that are separated by spaces (WG2 N4943), which
+// is where lines break; there is no break opportunity inside a cluster, as
+// UAX #14 gives the characters the class AL.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", size: 10pt, writing-mode: "vertical-rl")
+#context {
+  let cluster = "𘬀𘬁𘬂"
+  let text = cluster + " " + cluster + " " + cluster + " " + cluster
+  assert(measure(text, width: 30pt).height > 10pt)
+  assert.eq(measure(cluster * 4, width: 30pt).height, 10pt)
+}
+
 --- vertical-page-logical-size paged ---
 // `page(inline-size:)` is the length of a line and `page(block-size:)` the
 // extent across the columns.

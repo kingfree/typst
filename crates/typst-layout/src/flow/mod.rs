@@ -29,7 +29,7 @@ use typst_library::model::{
     ArtifactKind, FootnoteElem, FootnoteEntry, FootnoteReset, LineNumberingScope, ParLine,
 };
 use typst_library::routines::{Arenas, FragmentKind, Pair, RealizationKind};
-use typst_library::text::TextElem;
+use typst_library::text::{TextElem, WritingMode};
 use typst_library::visualize::LineElem;
 use typst_library::{Library, World};
 use typst_utils::{LazyHash, NonZeroExt, Numeric, Protected};
@@ -41,25 +41,25 @@ use self::collect::{
 use self::compose::compose;
 
 thread_local! {
-    /// Whether the regions handed to layout functions are in the transposed
-    /// coordinate system of vertical writing mode.
+    /// The writing mode of the layout that the regions handed to layout
+    /// functions belong to.
     ///
     /// [`layout_flow`] sets this to the writing mode of the flow it lays out
     /// and restores the previous value afterwards. `None` means that there is
     /// no surrounding flow, in which case [`layout_flow`] takes the coordinate
     /// system from the surrounding styles.
-    static TRANSPOSED: std::cell::Cell<Option<bool>> =
+    static SURROUNDING: std::cell::Cell<Option<WritingMode>> =
         const { std::cell::Cell::new(None) };
 }
 
-/// Whether the regions handed to layout functions are currently transposed.
-pub(crate) fn is_transposed() -> Option<bool> {
-    TRANSPOSED.with(std::cell::Cell::get)
+/// The writing mode of the surrounding layout.
+pub(crate) fn surrounding_mode() -> Option<WritingMode> {
+    SURROUNDING.with(std::cell::Cell::get)
 }
 
-/// Sets whether the regions handed to layout functions are transposed.
-pub(crate) fn set_transposed(value: Option<bool>) {
-    TRANSPOSED.with(|cell| cell.set(value));
+/// Sets the writing mode of the surrounding layout.
+pub(crate) fn set_surrounding_mode(value: Option<WritingMode>) {
+    SURROUNDING.with(|cell| cell.set(value));
 }
 
 /// The coordinate system that content has to be laid out in.
@@ -67,32 +67,33 @@ pub(crate) fn set_transposed(value: Option<bool>) {
 /// Vertical writing mode lays out in a transposed coordinate system in which
 /// the inline axis runs along `x` and the block axis along `y`. Content whose
 /// writing mode differs from the surrounding layout's is laid out in its own
-/// coordinate system and rotated back afterwards.
+/// coordinate system and transformed back afterwards.
 pub(crate) struct Coordinates {
-    /// Whether the content's own writing mode is vertical.
-    vertical: bool,
+    /// The content's own writing mode.
+    mode: WritingMode,
+    /// The writing mode of the surrounding layout.
+    surrounding: WritingMode,
     /// The marker of the surrounding layout.
-    outer: Option<bool>,
+    outer: Option<WritingMode>,
     /// Whether the coordinate system differs from the surrounding one.
     switched: bool,
 }
 
 impl Coordinates {
-    /// Determines the coordinate system for content in `vertical` writing
-    /// mode.
+    /// Determines the coordinate system for content in `mode` writing mode.
     ///
     /// `surrounding` is the writing mode of the surrounding styles, which is
     /// used when there is no surrounding flow.
-    pub fn new(vertical: bool, surrounding: bool) -> Self {
-        let outer = is_transposed();
-        Self { vertical, outer, switched: outer.unwrap_or(surrounding) != vertical }
+    pub fn new(mode: WritingMode, surrounding: WritingMode) -> Self {
+        let outer = surrounding_mode();
+        Self { mode, surrounding, outer, switched: outer.unwrap_or(surrounding) != mode }
     }
 
     /// Determines the coordinate system for content with the given styles,
     /// which is only switched within a surrounding flow.
     pub fn of(styles: StyleChain) -> Self {
-        let vertical = styles.get(TextElem::writing_mode).is_vertical();
-        Self::new(vertical, vertical)
+        let mode = styles.get(TextElem::writing_mode);
+        Self::new(mode, mode)
     }
 
     /// Whether the content has to be laid out in its own coordinate system.
@@ -102,12 +103,12 @@ impl Coordinates {
 
     /// Marks the start of a layout in the content's own coordinate system.
     pub fn enter(&self) {
-        set_transposed(Some(self.vertical));
+        set_surrounding_mode(Some(self.mode));
     }
 
     /// Marks the end of a layout in the content's own coordinate system.
     pub fn exit(&self) {
-        set_transposed(self.outer);
+        set_surrounding_mode(self.outer);
     }
 
     /// Transposes regions into the content's own coordinate system.
@@ -127,16 +128,17 @@ impl Coordinates {
         }
     }
 
-    /// Rotates a frame back into the surrounding coordinate system: Vertical
-    /// content in a horizontal flow is rotated clockwise, horizontal content
-    /// in a vertical flow counter-clockwise.
+    /// Transforms a frame back into the surrounding coordinate system: Vertical
+    /// content in a horizontal flow is turned into page coordinates, horizontal
+    /// content in a vertical flow into the transposed frame of the surrounding
+    /// writing mode.
     pub fn frame(&self, frame: Frame) -> Frame {
         if !self.switched {
             frame
-        } else if self.vertical {
-            rotate_cw(frame)
+        } else if self.mode.is_vertical() {
+            to_page(frame, self.mode)
         } else {
-            rotate_ccw(frame)
+            from_page(frame, self.surrounding)
         }
     }
 }
@@ -257,6 +259,76 @@ pub(crate) fn rotate_ccw(frame: Frame) -> Frame {
     output
 }
 
+/// Mirrors a frame across its main diagonal: `(x, y) -> (y, x)`, swapping its
+/// width and height.
+///
+/// This is what turns the transposed frame of a `vertical-lr` flow into page
+/// coordinates: Lines run from top to bottom and progress from left to right.
+/// It is its own inverse.
+pub(crate) fn mirror(frame: Frame) -> Frame {
+    let size = frame.size();
+    let mut output = Frame::hard(Size::new(size.y, size.x));
+    let mut group = GroupItem::new(frame);
+    group.transform = mirror_transform();
+    output.push(Point::zero(), FrameItem::Group(group));
+    output
+}
+
+/// The transform of [`mirror`].
+pub(crate) fn mirror_transform() -> Transform {
+    Transform {
+        sx: Ratio::zero(),
+        ky: Ratio::one(),
+        kx: Ratio::one(),
+        sy: Ratio::zero(),
+        tx: Abs::zero(),
+        ty: Abs::zero(),
+    }
+}
+
+/// Mirrors a frame vertically within its own box: `(x, y) -> (x, h - y)`.
+pub(crate) fn flip_y(frame: Frame) -> Frame {
+    let size = frame.size();
+    let baseline = frame.baseline();
+    let mut output = Frame::soft(size);
+    let mut group = GroupItem::new(frame);
+    group.transform = flip_y_transform(size.y);
+    output.push(Point::zero(), FrameItem::Group(group));
+    output.set_baseline(size.y - baseline);
+    output
+}
+
+/// The transform of [`flip_y`] for a box of the given height.
+pub(crate) fn flip_y_transform(height: Abs) -> Transform {
+    Transform {
+        sx: Ratio::one(),
+        ky: Ratio::zero(),
+        kx: Ratio::zero(),
+        sy: Ratio::new(-1.0),
+        tx: Abs::zero(),
+        ty: height,
+    }
+}
+
+/// Transforms a frame from the transposed coordinate system of `mode` into
+/// page coordinates.
+pub(crate) fn to_page(frame: Frame, mode: WritingMode) -> Frame {
+    match mode {
+        WritingMode::HorizontalTb => frame,
+        WritingMode::VerticalRl => rotate_cw(frame),
+        WritingMode::VerticalLr => mirror(frame),
+    }
+}
+
+/// The inverse of [`to_page`].
+pub(crate) fn from_page(frame: Frame, mode: WritingMode) -> Frame {
+    match mode {
+        WritingMode::HorizontalTb => frame,
+        WritingMode::VerticalRl => rotate_ccw(frame),
+        WritingMode::VerticalLr => mirror(frame),
+    }
+}
+
 /// The cached, internal implementation of [`layout_fragment`].
 #[comemo::memoize]
 #[expect(clippy::too_many_arguments)]
@@ -354,9 +426,9 @@ pub fn layout_flow<'a>(
     mode: FlowMode,
 ) -> SourceResult<Fragment> {
     // The writing mode of the flow's content.
-    let vertical = StyleChain::trunk_from_pairs(children)
-        .map(|trunk| trunk.get(TextElem::writing_mode).is_vertical())
-        .unwrap_or_else(|| shared.get(TextElem::writing_mode).is_vertical());
+    let writing_mode = StyleChain::trunk_from_pairs(children)
+        .map(|trunk| trunk.get(TextElem::writing_mode))
+        .unwrap_or_else(|| shared.get(TextElem::writing_mode));
 
     // The flow is laid out in the coordinate system of its own writing mode.
     // Within a flow, the coordinate system of the surrounding layout is
@@ -364,8 +436,7 @@ pub fn layout_flow<'a>(
     // of the surrounding styles is used, so that e.g. `measure` in a top-level
     // `context` block (which is evaluated during document-level realization)
     // measures in the coordinate system of the surrounding page.
-    let coords =
-        Coordinates::new(vertical, shared.get(TextElem::writing_mode).is_vertical());
+    let coords = Coordinates::new(writing_mode, shared.get(TextElem::writing_mode));
 
     coords.enter();
     let result = layout_flow_impl(
@@ -376,7 +447,7 @@ pub fn layout_flow<'a>(
         coords.regions(regions),
         column,
         mode,
-        vertical,
+        writing_mode.is_vertical(),
     );
     coords.exit();
 

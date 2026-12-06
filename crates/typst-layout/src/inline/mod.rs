@@ -30,7 +30,7 @@ use typst_library::model::{
     ListElem, ParElem, ParLine, ParLineMarker, TermsElem,
 };
 use typst_library::routines::{Arenas, Pair, RealizationKind};
-use typst_library::text::{Costs, Lang, TextElem};
+use typst_library::text::{Costs, Lang, TextElem, WritingMode};
 use typst_library::{Library, World};
 use typst_utils::{LazyHash, Numeric, Protected, SliceExt};
 
@@ -308,7 +308,9 @@ fn configuration(
 ) -> Config {
     let justify = base.justify;
     let font_size = shared.resolve(TextElem::size);
-    let vertical = shared.get(TextElem::writing_mode).is_vertical();
+    let writing_mode = shared.get(TextElem::writing_mode);
+    let vertical = writing_mode.is_vertical();
+    let lr = writing_mode == WritingMode::VerticalLr;
     // In vertical writing mode, the inline layout runs in a transposed
     // coordinate system in which `x` runs along the line. The dominant
     // direction for BiDi purposes is always left-to-right.
@@ -361,6 +363,7 @@ fn configuration(
         font_size,
         dir,
         vertical,
+        lr,
         hyphenate: shared_get(children, shared, |s| s.get(TextElem::hyphenate))
             .map(|uniform| uniform.unwrap_or(justify)),
         lang: shared_get(children, shared, |s| s.get(TextElem::lang)),
@@ -418,6 +421,8 @@ struct Config {
     dir: Dir,
     /// Whether the text is laid out in vertical writing mode.
     vertical: bool,
+    /// Whether lines progress from left to right (`vertical-lr`).
+    lr: bool,
     /// A uniform hyphenation setting (only `Some(_)` if it's the same for all
     /// children, otherwise `None`).
     hyphenate: Option<bool>,

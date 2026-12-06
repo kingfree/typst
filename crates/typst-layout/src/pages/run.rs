@@ -200,7 +200,7 @@ fn layout_page_run_impl(
     let area = size - margin.sum_by_axis();
     let flow_area = if vertical { Size::new(area.y, area.x) } else { area };
     // The root flow is laid out in the transposed frame in vertical writing mode.
-    crate::flow::set_transposed(Some(vertical));
+    crate::flow::set_surrounding_mode(Some(writing_mode));
     let fragment = layout_flow(
         &mut engine,
         children,
@@ -216,7 +216,7 @@ fn layout_page_run_impl(
         },
         FlowMode::Root,
     );
-    crate::flow::set_transposed(None);
+    crate::flow::set_surrounding_mode(None);
     let fragment = fragment?;
 
     // Layouts a single marginal.
@@ -231,8 +231,8 @@ fn layout_page_run_impl(
         }
         // Marginals are placed in page coordinates, not in the coordinate
         // system of the page's flow.
-        let outer = crate::flow::is_transposed();
-        crate::flow::set_transposed(Some(false));
+        let outer = crate::flow::surrounding_mode();
+        crate::flow::set_surrounding_mode(Some(WritingMode::HorizontalTb));
         let frame = crate::layout_frame(
             &mut engine,
             &aligned,
@@ -240,7 +240,7 @@ fn layout_page_run_impl(
             styles,
             Region::new(area, Axes::splat(true)),
         );
-        crate::flow::set_transposed(outer);
+        crate::flow::set_surrounding_mode(outer);
         frame.map(Some)
     };
 
@@ -252,7 +252,7 @@ fn layout_page_run_impl(
     let background = background.clone().map(|b| b.artifact(ArtifactKind::Background));
 
     for inner in fragment {
-        let inner = if vertical { crate::flow::rotate_cw(inner) } else { inner };
+        let inner = crate::flow::to_page(inner, writing_mode);
         let header_size = Size::new(inner.width(), margin.top - header_ascent);
         let footer_size = Size::new(inner.width(), margin.bottom - footer_descent);
         let full_size = inner.size() + margin.sum_by_axis() + bleed.sum_by_axis();

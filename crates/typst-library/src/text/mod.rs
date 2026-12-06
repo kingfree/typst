@@ -1379,8 +1379,8 @@ cast! {
     v: Str => match v.as_str() {
         "horizontal-tb" => Self::HorizontalTb,
         "vertical-rl" => Self::VerticalRl,
-        "vertical-lr" => bail!("`vertical-lr` is not supported yet"),
-        _ => bail!("writing mode must be \"horizontal-tb\" or \"vertical-rl\""),
+        "vertical-lr" => Self::VerticalLr,
+        _ => bail!("writing mode must be \"horizontal-tb\", \"vertical-rl\" or \"vertical-lr\""),
     },
 }
 

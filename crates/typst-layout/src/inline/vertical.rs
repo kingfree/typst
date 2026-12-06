@@ -16,12 +16,15 @@ use typst_library::engine::Engine;
 use typst_library::layout::{
     Abs, Em, Frame, FrameItem, GroupItem, Point, Ratio, Size, Transform,
 };
-use typst_library::text::{FontInstance, Glyph, TextElem, TextItem, is_default_ignorable};
+use typst_library::text::{
+    FontInstance, Glyph, TextElem, TextItem, WritingMode, is_default_ignorable,
+};
 use typst_utils::SliceExt;
 
 use super::deco::decorate_vertical;
 use super::shaping::{CjkPunctStyle, ShapedGlyph, ShapedText};
 use super::SpanMapper;
+use crate::flow::{flip_y_transform, mirror_transform};
 use crate::modifiers::FrameModifyText;
 
 /// How a character is set in vertical writing mode.
@@ -316,12 +319,16 @@ pub(super) fn build_vertical(
     let stroke = shaped.styles.resolve(TextElem::stroke);
     let span_offset = shaped.styles.get(TextElem::span_offset);
 
+    // The page transform of `vertical-lr` mirrors the transposed frame
+    // instead of rotating it, so runs are mirrored instead of rotated.
+    let lr = shaped.styles.get(TextElem::writing_mode) == WritingMode::VerticalLr;
+
     // Sideways runs are centered on the column's axis, so their baseline is
     // offset by half the difference between ascent and descent. Upright runs
     // are rotated, so that the local frame's top-left corner ends up at the
     // bottom-left of the run's box in the transposed frame. A positive shift
-    // lowers the text; in vertical writing mode, that is towards the left of
-    // the page (for both kinds of runs).
+    // lowers the text, which is towards the block direction: the left of the
+    // page in `vertical-rl` and the right in `vertical-lr`.
     let baseline = if shaped.sideways {
         let (ascent, descent) = shaped.measure_horizontal(engine);
         top + (ascent - descent) / 2.0 + shift
@@ -426,23 +433,26 @@ pub(super) fn build_vertical(
         if shaped.sideways {
             let width = item.width();
             let pos = Point::new(offset, baseline - y_offset.at(size));
-            if decos.is_empty() {
-                frame.push(pos, FrameItem::Text(item));
+            if lr {
+                // The page transform mirrors the frame, so the run is flipped
+                // vertically to end up rotated clockwise on the page.
+                let mut run = Frame::soft(Size::new(width, item.height()));
+                run.push(Point::zero(), FrameItem::Text(item.clone()));
+                let mut group = GroupItem::new(run);
+                group.transform = flip_y_transform(item.height());
+                frame.push(pos, FrameItem::Group(group));
             } else {
                 frame.push(pos, FrameItem::Text(item.clone()));
-                // Decorations are positioned relative to the line's em box, which is centered on
-                // the column's axis (plus the shift).
+            }
+
+            if !decos.is_empty() {
+                // Decorations are positioned relative to the line's em box,
+                // which is centered on the column's axis (plus the shift).
                 let axis = thickness / 2.0 + shift;
                 let half = item.size / 2.0;
                 for deco in &decos {
                     decorate_vertical(
-                        &mut frame,
-                        deco,
-                        &item,
-                        width,
-                        offset,
-                        axis - half,
-                        axis + half,
+                        &mut frame, deco, &item, width, offset, axis - half, axis + half,
                     );
                 }
             }
@@ -450,12 +460,12 @@ pub(super) fn build_vertical(
         } else {
             // The pen of an upright run sits on the central axis of the
             // column, which is where the font's vertical origin is. In the
-            // local frame, `x` is the cross axis with positive values towards
-            // the left of the page, so a positive shift (which lowers the
-            // text) moves the pen towards `-x`.
+            // local frame, `x` is the cross axis; it points towards the right
+            // of the page in `vertical-rl` and towards the left in
+            // `vertical-lr`, so the sign of the shift is mirrored.
             let length =
                 item.glyphs.iter().map(|g| (-g.y_advance).at(item.size)).sum::<Abs>();
-            let pen = thickness / 2.0 - shift;
+            let pen = if lr { thickness / 2.0 + shift } else { thickness / 2.0 - shift };
             let mut run = Frame::soft(Size::new(thickness, length));
             if decos.is_empty() {
                 run.push(Point::new(pen, Abs::zero()), FrameItem::Text(item));
@@ -466,19 +476,18 @@ pub(super) fn build_vertical(
                 let half = item.size / 2.0;
                 for deco in &decos {
                     decorate_vertical(
-                        &mut frame,
-                        deco,
-                        &item,
-                        length,
-                        offset,
-                        axis - half,
-                        axis + half,
+                        &mut frame, deco, &item, length, offset, axis - half, axis + half,
                     );
                 }
             }
             let mut group = GroupItem::new(run);
-            group.transform = rotate_ccw();
-            frame.push(Point::new(offset, baseline), FrameItem::Group(group));
+            if lr {
+                group.transform = mirror_transform();
+                frame.push(Point::new(offset, Abs::zero()), FrameItem::Group(group));
+            } else {
+                group.transform = rotate_ccw();
+                frame.push(Point::new(offset, baseline), FrameItem::Group(group));
+            }
             offset += length;
         }
     }

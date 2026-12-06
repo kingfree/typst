@@ -609,6 +609,13 @@ pub fn commit<'l>(
             if p.config.vertical && !frame.has_baseline() {
                 frame.set_baseline(frame.height() / 2.0);
             }
+            // The page transform of `vertical-lr` mirrors the frame, so
+            // non-text items are flipped vertically to end up rotated
+            // clockwise on the page. Text runs are handled when they are
+            // built.
+            if p.config.lr && !matches!(**item, Item::Text(_)) {
+                frame = crate::flow::flip_y(frame);
+            }
             let width = frame.width();
             top.set_max(frame.baseline());
             bottom.set_max(frame.size().y - frame.baseline());

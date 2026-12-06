@@ -15,7 +15,9 @@ use crate::shapes::styled_rect;
 /// than the run's baseline: The line is drawn in the run's transposed frame along the line
 /// direction at a cross-axis position derived from the em box. `x` is the start of the run along
 /// the line and `width` its length; `em_top` is the cross-axis position of the em box's side
-/// towards the right of the page and `em_bottom` the side towards the left.
+/// towards the start of the block axis and `em_bottom` the side towards its end. Which side of
+/// the page that is depends on the writing mode: `vertical-rl` progresses towards the left of the
+/// page, `vertical-lr` towards the right.
 ///
 /// Underlines are drawn on the right of the column and overlines on the left, which is where
 /// vertical text puts them (JIS X 4051, CLReq). The distance from the em box edge is the same as in
