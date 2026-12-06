@@ -21,11 +21,11 @@ use typst_library::introspection::{
     Introspector, Location, Locator, LocatorLink, SplitLocator, Tag,
 };
 use typst_library::layout::{
-    Abs, Angle, Axis, ColumnsElem, Dir, Em, Fragment, Frame, HAlignment, PageElem, Region,
-    Regions, Rel, Size, VAlignment,
+    Abs, Angle, Axis, ColumnAxis, ColumnsElem, Dir, Em, Fragment, Frame, HAlignment,
+    PageElem, Region, Regions, Rel, Size, VAlignment,
 };
 use typst_library::model::{
-    ArtifactKind, FootnoteElem, FootnoteEntry, LineNumberingScope, ParLine,
+    ArtifactKind, FootnoteElem, FootnoteEntry, FootnoteReset, LineNumberingScope, ParLine,
 };
 use typst_library::routines::{Arenas, FragmentKind, Pair, RealizationKind};
 use typst_library::text::TextElem;
@@ -77,6 +77,7 @@ pub fn layout_fragment(
             balanced: false,
             gutter: Rel::zero(),
             separator: None,
+            axis: ColumnAxis::Auto,
         },
     )
 }
@@ -109,6 +110,7 @@ pub fn layout_columns(
             balanced: elem.balanced.get(styles),
             gutter: elem.gutter.resolve(styles),
             separator: elem.separator.get_cloned(styles),
+            axis: elem.axis.get(styles),
         },
     )
 }
@@ -254,16 +256,31 @@ fn configuration<'x>(
     Config {
         mode,
         shared,
-        vertical: shared.resolve(TextElem::dir).axis() == Axis::Y,
         columns: {
             let vertical = shared.resolve(TextElem::dir).axis() == Axis::Y;
             let mut count = column.count.get();
 
-            // In vertical writing mode, the columns are stacked along the block axis (`y` in the
-            // transposed coordinate system), so the extent that has to be finite is `size.y`.
-            let (axis, base) = match vertical {
-                true => (regions.size.y, regions.base().y),
-                false => (regions.size.x, regions.base().x),
+            // The axis along which the region is split into columns. In the transposed
+            // coordinate system of vertical writing mode, `x` runs along the line and `y` is
+            // the block axis. By default, the columns are split along the inline axis in
+            // horizontal writing mode and along the block axis in vertical writing mode, but
+            // the user can request either axis explicitly.
+            let split_axis = match column.axis {
+                ColumnAxis::Auto => {
+                    if vertical {
+                        Axis::Y
+                    } else {
+                        Axis::X
+                    }
+                }
+                ColumnAxis::Block => Axis::Y,
+                ColumnAxis::Inline => Axis::X,
+            };
+
+            // The extent that has to be finite is the one that is split.
+            let (axis, base) = match split_axis {
+                Axis::X => (regions.size.x, regions.base().x),
+                _ => (regions.size.y, regions.base().y),
             };
             if !axis.is_finite() {
                 count = 1;
@@ -274,20 +291,24 @@ fn configuration<'x>(
             let dir = shared.resolve(TextElem::dir);
             ColumnConfig {
                 count,
-                // In vertical writing mode, a column spans the whole line length and is split
-                // along the block axis.
-                width: if vertical { regions.size.x } else { split },
-                extent: if vertical { split } else { regions.size.y },
+                split_axis,
+                // The width of a column along the inline axis. If the columns are split along
+                // the block axis, a column spans the whole line length.
+                width: if split_axis == Axis::X { split } else { regions.size.x },
+                // The extent of a column along the block axis. Only used if the columns are
+                // split along the block axis.
+                extent: if split_axis == Axis::Y { split } else { regions.size.y },
                 gutter,
                 dir,
                 balanced: column.balanced,
                 separator: column.separator.map(|separator| {
                     separator
                         .set(LineElem::length, Rel::one())
-                        // In vertical writing mode, the separator runs along the line direction.
+                        // The separator runs perpendicular to the axis along which the
+                        // columns are split.
                         .set(
                             LineElem::angle,
-                            Angle::deg(if vertical { 0.0 } else { 90.0 }),
+                            Angle::deg(if split_axis == Axis::X { 90.0 } else { 0.0 }),
                         )
                         .aligned(HAlignment::Center + VAlignment::Horizon)
                 }),
@@ -300,6 +321,7 @@ fn configuration<'x>(
             clearance: shared.resolve(FootnoteEntry::clearance),
             gap: shared.resolve(FootnoteEntry::gap),
             expand: regions.expand.x,
+            reset: shared.get(FootnoteElem::reset),
         },
         line_numbers: (mode == FlowMode::Root).then(|| LineNumberConfig {
             scope: shared.get(ParLine::numbering_scope),
@@ -400,6 +422,8 @@ pub struct ColumnOptions {
     pub gutter: Rel<Abs>,
     /// The separator between columns.
     pub separator: Option<Content>,
+    /// The axis along which the region is split into columns.
+    pub axis: ColumnAxis,
 }
 
 /// Shared configuration for the whole flow.
@@ -410,8 +434,6 @@ struct Config<'x> {
     /// The styles shared by the whole flow. This is used for footnotes and line
     /// numbers.
     shared: StyleChain<'x>,
-    /// Whether the flow is laid out in vertical writing mode.
-    vertical: bool,
     /// Settings for columns.
     columns: ColumnConfig,
     /// Settings for footnotes.
@@ -430,12 +452,18 @@ struct FootnoteConfig {
     gap: Abs,
     /// Whether horizontal expansion is enabled for footnotes.
     expand: bool,
+    /// When to reset the footnote numbering.
+    reset: FootnoteReset,
 }
 
 /// Configuration of columns.
 struct ColumnConfig {
     /// The number of columns.
     count: usize,
+    /// The axis along which the region is split into columns. `Axis::X` splits the region
+    /// along the inline axis (the direction in which the lines of text run), `Axis::Y` along
+    /// the block axis (the direction in which the lines of text stack).
+    split_axis: Axis,
     /// The width of each column. In vertical writing mode, this is the length of a column along
     /// the line, which spans the whole region.
     width: Abs,
@@ -451,6 +479,17 @@ struct ColumnConfig {
     balanced: bool,
     /// The separator between columns.
     separator: Option<Content>,
+}
+
+impl ColumnConfig {
+    /// Whether the columns progress in the positive `x` direction of the flow.
+    ///
+    /// In horizontal writing mode, this is the case for left-to-right text. In vertical
+    /// writing mode, the inline axis of the flow runs along the page's `y` axis, so the
+    /// columns progress downwards on the page.
+    fn x_forward(&self) -> bool {
+        matches!(self.dir, Dir::LTR | Dir::TTB)
+    }
 }
 
 /// Configuration of line numbers.

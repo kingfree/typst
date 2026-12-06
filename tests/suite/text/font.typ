@@ -39,7 +39,19 @@ Emoji: 🐪, 🌋, 🏞
 // Disable font fallback beyond the user-specified list.
 // Without disabling, New Computer Modern Math would come to the rescue.
 #set text(font: ("PT Sans", "Twitter Color Emoji"), fallback: false)
+// Warning: 6-7 character `𝛼` (U+1D6FC) is missing from the font family `PT Sans`
+// Hint: 6-7 the character will be rendered as a missing glyph
+// Warning: 10-12 character `𝛽` (U+1D6FD) is missing from the font family `PT Sans`
+// Hint: 10-12 the character will be rendered as a missing glyph
 2π = 𝛼 + 𝛽. ✅
+
+--- text-missing-glyph paged ---
+// A character that the font does not provide produces a warning, but the
+// document still compiles. The warning is only emitted once per character.
+#set text(font: "Noto Serif CJK JP")
+// Warning: 3-13 character `` (U+EEB9) is missing from the font family `Noto Serif CJK JP`
+// Hint: 3-13 the character will be rendered as a missing glyph
+A#"\u{EEB9}"B#"\u{EEB9}"C
 
 --- text-call-body paged ---
 // Test string body.

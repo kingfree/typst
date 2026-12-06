@@ -1,4 +1,4 @@
-use std::fmt::{Display, Write};
+use std::fmt::Write;
 use std::str::FromStr;
 
 use codex::numeral_systems::{NamedNumeralSystem, RepresentationError};
@@ -59,9 +59,14 @@ pub fn numbering(
     /// Defines how the numbering works.
     ///
     /// *Counting symbols* are `1`, `a`, `A`, `i`, `I`, `α`, `Α`, `一`, `壹`,
-    /// `あ`, `い`, `ア`, `イ`, `א`, `가`, `ㄱ`, `*`, `١`, `۱`, `१`, `১`, `ক`,
+    /// `〇`, `あ`, `い`, `ア`, `イ`, `א`, `가`, `ㄱ`, `*`, `١`, `۱`, `१`, `১`, `ক`,
     /// `①`, and `⓵`. They are replaced by the number in the sequence,
     /// preserving the original case.
+    ///
+    /// The `〇` symbol selects the Chinese *positional* numeral system, in which every
+    /// decimal digit is written out on its own: `47` becomes `四七` and `101`
+    /// becomes `一〇一`. The regular Chinese numeral systems (`一` and `壹`) are
+    /// additive instead, so they render `47` as `四十七`.
     ///
     /// The `*` character means that symbols should be used to count, in the
     /// order of `*`, `†`, `‡`, `§`, `¶`, `‖`. If there are more than six items,
@@ -92,6 +97,51 @@ pub fn numbering(
     numbers: Vec<u64>,
 ) -> SourceResult<Value> {
     numbering.apply(engine, context, span, &numbers)
+}
+
+/// The shorthand character that selects the Chinese positional numeral
+/// system.
+const CHINESE_POSITIONAL_SHORTHAND: &str = "〇";
+
+/// The digits of the Chinese positional numeral system.
+const CHINESE_DIGITS: [&str; 10] =
+    ["〇", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+
+/// A numeral system that can be used within a numbering pattern.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub enum NumberingSystem {
+    /// A named numeral system provided by the `codex` crate, e.g. Arabic or
+    /// Roman numerals.
+    Named(NamedNumeralSystem),
+    /// The Chinese positional numeral system (汉字位值), in which every
+    /// decimal digit is written out on its own: `47` becomes `四七` and `101`
+    /// becomes `一〇一`.
+    ///
+    /// This differs from the regular Chinese numeral systems (`一` and `壹`),
+    /// which are additive and thus render `47` as `四十七`.
+    ChinesePositional,
+}
+
+impl NumberingSystem {
+    /// The shorthand character that selects this system within a pattern.
+    pub fn shorthand(&self) -> &'static str {
+        match self {
+            Self::Named(system) => system.shorthand().expect(
+                "it is not possible to construct numbering systems that don't have a shorthand within Typst for now",
+            ),
+            Self::ChinesePositional => CHINESE_POSITIONAL_SHORTHAND,
+        }
+    }
+
+    /// Parses the shorthand character that selects this system within a
+    /// pattern.
+    pub fn from_shorthand(shorthand: &str) -> Option<Self> {
+        if let Some(system) = NamedNumeralSystem::from_shorthand(shorthand) {
+            return Some(Self::Named(system));
+        }
+
+        (shorthand == CHINESE_POSITIONAL_SHORTHAND).then_some(Self::ChinesePositional)
+    }
 }
 
 /// How to number a sequence of things.
@@ -158,7 +208,7 @@ cast! {
 /// - `(I)`
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct NumberingPattern {
-    pub pieces: EcoVec<(EcoString, NamedNumeralSystem)>,
+    pub pieces: EcoVec<(EcoString, NumberingSystem)>,
     pub suffix: EcoString,
     trimmed: bool,
 }
@@ -187,10 +237,10 @@ impl NumberingPattern {
     ///
     /// Can be removed when the deprecation warnings are turned into hard
     /// errors.
-    fn apply_with<D: Display>(
+    fn apply_with(
         &self,
         numbers: &[u64],
-        mut apply_system: impl FnMut(NamedNumeralSystem, u64) -> StrResult<D>,
+        mut apply_system: impl FnMut(NumberingSystem, u64) -> StrResult<EcoString>,
     ) -> StrResult<EcoString> {
         let mut fmt = EcoString::new();
         let mut numbers = numbers.iter();
@@ -253,20 +303,34 @@ impl NumberingPattern {
     }
 }
 
-fn apply_system(system: NamedNumeralSystem, number: u64) -> StrResult<impl Display> {
-    match system.system().represent(number) {
-        Ok(represented) => Ok(represented),
-        Err(RepresentationError::Zero) => {
-            bail!("the numeral system `{}` cannot represent zero", system.name())
-        }
-        Err(RepresentationError::TooLarge) => {
-            bail!(
-                "the number {} is too large to be represented with the `{}` numeral system",
-                number,
-                system.name(),
-            )
-        }
+fn apply_system(system: NumberingSystem, number: u64) -> StrResult<EcoString> {
+    match system {
+        NumberingSystem::Named(system) => match system.system().represent(number) {
+            Ok(represented) => Ok(represented.to_string().into()),
+            Err(RepresentationError::Zero) => {
+                bail!("the numeral system `{}` cannot represent zero", system.name())
+            }
+            Err(RepresentationError::TooLarge) => {
+                bail!(
+                    "the number {} is too large to be represented with the `{}` numeral system",
+                    number,
+                    system.name(),
+                )
+            }
+        },
+        NumberingSystem::ChinesePositional => Ok(chinese_positional(number)),
     }
+}
+
+/// Renders a number in the Chinese positional numeral system, in which every
+/// decimal digit is written out on its own (e.g. `47` becomes `四七`).
+fn chinese_positional(number: u64) -> EcoString {
+    let mut fmt = EcoString::new();
+    for c in number.to_string().chars() {
+        let digit = c.to_digit(10).unwrap() as usize;
+        fmt.push_str(CHINESE_DIGITS[digit]);
+    }
+    fmt
 }
 
 /// Applies a numeral system to a number. In case of an error, fall back to
@@ -277,16 +341,16 @@ fn apply_system(system: NamedNumeralSystem, number: u64) -> StrResult<impl Displ
 fn apply_system_with_fallback(
     engine: &mut Engine,
     span: Span,
-    system: NamedNumeralSystem,
+    system: NumberingSystem,
     number: u64,
-) -> impl Display + use<> {
+) -> EcoString {
     apply_system(system, number).unwrap_or_else(|err| {
         engine.sink.warn(warning!(
             span,
             "{err}";
             hint: "this will become a hard error in the future";
         ));
-        apply_system(NamedNumeralSystem::Arabic, number)
+        apply_system(NumberingSystem::Named(NamedNumeralSystem::Arabic), number)
             .unwrap_or_else(|_| panic!("`arabic` should be able to represent {number}"))
     })
 }
@@ -300,7 +364,7 @@ impl FromStr for NumberingPattern {
 
         for (i, c) in pattern.char_indices() {
             let Some(kind) =
-                NamedNumeralSystem::from_shorthand(c.encode_utf8(&mut [0; 4]))
+                NumberingSystem::from_shorthand(c.encode_utf8(&mut [0; 4]))
             else {
                 continue;
             };
@@ -325,11 +389,7 @@ cast! {
         let mut pat = EcoString::new();
         for (prefix, system) in &self.pieces {
             pat.push_str(prefix);
-            pat.push_str(
-                system
-                    .shorthand()
-                    .expect("it is not possible to construct numbering systems that don't have a shorthand within Typst for now"),
-            );
+            pat.push_str(system.shorthand());
         }
         pat.push_str(&self.suffix);
         pat.into_value()

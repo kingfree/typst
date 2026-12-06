@@ -7,15 +7,15 @@ use az::SaturatingAs;
 use comemo::Tracked;
 use rustybuzz::{BufferFlags, Feature, ShapePlan, UnicodeBuffer};
 use ttf_parser::gsub::SubstitutionSubtable;
-use ttf_parser::Tag;
+use ttf_parser::{GlyphId, Tag};
 use typst_library::World;
 use typst_library::engine::Engine;
 use typst_library::foundations::{Regex, Smart, StyleChain};
 use typst_library::layout::{Abs, Axis, Dir, Em, Frame, FrameItem, Point, Rel, Size};
 use typst_library::model::{JustificationLimits, ParElem};
 use typst_library::text::{
-    FontFamily, FontInstance, FontVariant, FontVariations, Glyph, Lang, Region,
-    ShiftSettings, TextEdgeBounds, TextElem, TextItem, families, features,
+    FontFamily, FontInstance, FontVariant, FontVariations, Glyph, Lang, PunctAdjust,
+    Region, ShiftSettings, TextEdgeBounds, TextElem, TextItem, families, features,
     is_default_ignorable, language, variant,
 };
 use typst_utils::{Numeric, SliceExt};
@@ -180,6 +180,15 @@ pub struct ShapedGlyph {
     pub is_justifiable: bool,
     /// The script of the glyph.
     pub script: Script,
+    /// Whether this glyph is excluded from justification-driven compression.
+    ///
+    /// Fullwidth punctuation can be compressed by the line breaker and by
+    /// justification (`text.punct-adjust: auto`). With `grid` or `solid`, it
+    /// keeps its full em box there, so that a line never relies on squeezed
+    /// punctuation to fit. The rule-based adjustments (consecutive
+    /// punctuation and the line-start / line-end rules) do not consult this
+    /// flag.
+    pub grid_locked: bool,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -318,6 +327,22 @@ impl ShapedGlyph {
         self.adjustability.shrinkability
     }
 
+    /// The stretchability that justification may use.
+    pub fn just_stretchability(&self) -> (Em, Em) {
+        match self.grid_locked {
+            true => (Em::zero(), Em::zero()),
+            false => self.stretchability(),
+        }
+    }
+
+    /// The shrinkability that justification and the line breaker may use.
+    pub fn just_shrinkability(&self) -> (Em, Em) {
+        match self.grid_locked {
+            true => (Em::zero(), Em::zero()),
+            false => self.shrinkability(),
+        }
+    }
+
     /// Shrink the width of glyph on the left side.
     pub fn shrink_left(&mut self, amount: Em) {
         self.x_offset -= amount;
@@ -392,14 +417,14 @@ impl<'a> ShapedText<'a> {
 
                     let (x_advance, x_offset) = if kept {
                         let adjustability_left = if justification_ratio < 0.0 {
-                            shaped.shrinkability().0
+                            shaped.just_shrinkability().0
                         } else {
-                            shaped.stretchability().0
+                            shaped.just_stretchability().0
                         };
                         let adjustability_right = if justification_ratio < 0.0 {
-                            shaped.shrinkability().1
+                            shaped.just_shrinkability().1
                         } else {
-                            shaped.stretchability().1
+                            shaped.just_stretchability().1
                         };
 
                         let justification_left = adjustability_left * justification_ratio;
@@ -572,7 +597,7 @@ impl<'a> ShapedText<'a> {
     pub fn stretchability(&self) -> Abs {
         self.glyphs
             .iter()
-            .map(|g| (g.stretchability().0 + g.stretchability().1).at(g.size))
+            .map(|g| (g.just_stretchability().0 + g.just_stretchability().1).at(g.size))
             .sum()
     }
 
@@ -580,7 +605,7 @@ impl<'a> ShapedText<'a> {
     pub fn shrinkability(&self) -> Abs {
         self.glyphs
             .iter()
-            .map(|g| (g.shrinkability().0 + g.shrinkability().1).at(g.size))
+            .map(|g| (g.just_shrinkability().0 + g.just_shrinkability().1).at(g.size))
             .sum()
     }
 
@@ -671,6 +696,7 @@ impl<'a> ShapedText<'a> {
                     font,
                     glyph_id: glyph_id.0,
                     tracking_applied: false,
+                    grid_locked: false,
                     x_advance,
                     x_offset: Em::zero(),
                     y_offset: Em::zero(),
@@ -1242,7 +1268,7 @@ fn shape_segment<'a>(
 
             let c = text[cluster..].chars().next().unwrap();
             let script = c.script();
-            let (x_advance, x_offset, y_offset) = if upright {
+            let (x_advance, mut x_offset, mut y_offset) = if upright {
                 vertical_metrics(&font, info.glyph_id as u16, c, Some(&pos[i]))
             } else {
                 (
@@ -1251,6 +1277,50 @@ fn shape_segment<'a>(
                     font.to_em(pos[i].y_offset) + script_shift,
                 )
             };
+
+            // In vertical writing mode, the marks and the small kana do not
+            // change their glyph, but they move within the em box. Fonts do
+            // this through the `vert` feature; if the font did not substitute
+            // a vertical glyph, we move the ink ourselves. Taiwanese style
+            // additionally centers the marks, which overrides the font's
+            // corner-positioned `vert` glyph.
+            if upright {
+                let style = cjk_punct_style(
+                    ctx.styles.get_cloned(TextElem::lang),
+                    ctx.styles.get_cloned(TextElem::region),
+                );
+                if let Some(position) = vertical::vertical_punct_position(c, style) {
+                    // Whether the font substituted a vertical glyph. If the
+                    // glyph id is still the one of the character itself, no
+                    // substitution took place.
+                    let substituted = !font
+                        .ttf()
+                        .glyph_index(c)
+                        .is_some_and(|id| id.0 == info.glyph_id as u16);
+                    let reposition = match position {
+                        // The font already placed the ink in the corner.
+                        vertical::PunctPosition::Corner => !substituted,
+                        // Taiwanese style centers the marks, which overrides
+                        // the font's corner-positioned glyph.
+                        vertical::PunctPosition::Center => true,
+                    };
+                    if reposition {
+                        // `x_offset` runs down the line and `y_offset` across
+                        // it, towards the right of the page.
+                        if let Some((across, along)) = vertical::punct_ink_shift(
+                            &font,
+                            info.glyph_id as u16,
+                            position,
+                            x_offset,
+                            y_offset,
+                        ) {
+                            y_offset += across;
+                            x_offset += along;
+                        }
+                    }
+                }
+            }
+
             ctx.glyphs.push(ShapedGlyph {
                 font: font.clone(),
                 glyph_id: info.glyph_id as u16,
@@ -1270,6 +1340,7 @@ fn shape_segment<'a>(
                     Adjustability::default().stretchability,
                 ),
                 script,
+                grid_locked: false,
             });
         } else {
             // First, search for the end of the tofu sequence.
@@ -1417,6 +1488,7 @@ fn shape_tofus(ctx: &mut ShapingContext, base: usize, text: &str, font: &FontIns
             x_offset,
             y_offset,
             size: ctx.size,
+            grid_locked: false,
             adjustability: Adjustability::default(),
             range: start..end,
             safe_to_break: true,
@@ -1475,6 +1547,93 @@ fn apply_tracking(ctx: &mut ShapingContext) {
 
 /// Calculate stretchability and shrinkability of each glyph,
 /// and CJK punctuation adjustments according to Chinese Layout Requirements.
+/// Whether `text.punct-adjust: "half"` compresses this punctuation mark to
+/// half an em box.
+///
+/// The reading marks (`，、；：`) and the paired punctuation (brackets and
+/// quotation marks) take half a box. The sentence-final marks (`。？！．`) keep
+/// a full box: their ink sits in its first half, so the second half is the
+/// 句末二分アキ that 中华书局-style typesetting leaves after a full stop.
+fn is_half_width_punct(c: char) -> bool {
+    matches!(
+        c,
+        '，' | '、' | '；' | '：'
+            | '「' | '」' | '『' | '』'
+            | '《' | '》' | '〈' | '〉'
+            | '（' | '）' | '【' | '】'
+            | '〔' | '〕' | '〖' | '〗'
+            // The vertical presentation forms of the corner and square
+            // brackets.
+            | '\u{FE41}' | '\u{FE42}' | '\u{FE43}' | '\u{FE44}'
+            | '\u{201C}' | '\u{201D}' | '\u{2018}' | '\u{2019}'
+    )
+}
+
+/// Whether `text.punct-adjust: "half"` keeps this punctuation mark at a full
+/// em box.
+///
+/// The sentence-final marks stay a whole cell wide: their ink already sits in
+/// the first half of the box, so the second half is the 句末二分アキ that
+/// 中华书局-style typesetting leaves after a full stop.
+fn is_sentence_final_punct(c: char) -> bool {
+    matches!(c, '。' | '．' | '？' | '！' | '\u{FF61}')
+}
+
+/// The minimum advance of a fullwidth character, in em.
+///
+/// Punctuation is only compressed to half an em box if it is (nearly)
+/// fullwidth to begin with.
+const FULL_WIDTH_ADVANCE: f64 = 0.9;
+
+/// Moves the ink of a glyph into its (halved) box.
+///
+/// The glyph's ink is measured along the advance direction. If it reaches
+/// beyond the end of the box, it is moved back so that it does not cover the
+/// next character. If it fits into the box, but does not start at its
+/// beginning, it is moved to the start, which is where the ink of a
+/// compressed mark belongs (中华书局 style).
+fn compensate_ink(glyph: &mut ShapedGlyph) {
+    let Some((lo, hi)) = ink_extent(glyph) else { return };
+    let advance = glyph.x_advance;
+
+    // The ink's extent relative to the start of the box.
+    let start = glyph.x_offset + lo;
+    let end = glyph.x_offset + hi;
+
+    let shift = if end > advance {
+        // The ink reaches into the next box: Move it back.
+        advance - end
+    } else if start > Em::zero() && end - start <= advance {
+        // The ink fits, but does not start at the beginning of the box.
+        -start
+    } else {
+        Em::zero()
+    };
+
+    glyph.x_offset += shift;
+}
+
+/// The extent of a glyph's ink along the advance direction, relative to the
+/// glyph's origin, in em.
+///
+/// This is only used for upright glyphs in vertical writing mode, which advance
+/// along the line, i.e. along the font's `y` axis (inverted, since the font's
+/// `y` axis points up).
+fn ink_extent(glyph: &ShapedGlyph) -> Option<(Em, Em)> {
+    if glyph.glyph_id == 0 {
+        return None;
+    }
+
+    let font = &glyph.font;
+    let ttf = font.ttf();
+    let bbox = ttf.glyph_bounding_box(GlyphId(glyph.glyph_id))?;
+
+    // The glyph is set upright in vertical writing mode, so it advances along
+    // the line, which is the font's `y` axis (inverted, since the font's `y`
+    // axis points up).
+    Some((-font.to_em(bbox.y_max), -font.to_em(bbox.y_min)))
+}
+
 fn calculate_adjustability(ctx: &mut ShapingContext, lang: Lang, region: Option<Region>) {
     let style = cjk_punct_style(lang, region);
     let limits = ctx.styles.get(ParElem::justification_limits);
@@ -1487,6 +1646,63 @@ fn calculate_adjustability(ctx: &mut ShapingContext, lang: Lang, region: Option<
             glyphs.peek().is_none_or(|next| glyph.range.start != next.range.start);
 
         glyph.adjustability = glyph.base_adjustability(style, &limits, stretchable);
+    }
+
+    // With `text.punct-adjust: solid`, fullwidth punctuation is never
+    // compressed: neither by the consecutive-punctuation rules nor by
+    // justification.
+    let punct_adjust = ctx.styles.get_cloned(TextElem::punct_adjust);
+    if matches!(punct_adjust, PunctAdjust::Solid) {
+        for glyph in ctx.glyphs.iter_mut() {
+            if glyph.is_cjk_punctuation() {
+                glyph.adjustability = Adjustability::default();
+                glyph.grid_locked = true;
+            }
+        }
+        return;
+    }
+
+    // With `text.punct-adjust: half`, the reading marks and the paired
+    // punctuation take half an em box, with the ink at the start of the box,
+    // while the sentence-final marks keep a full em box (their ink already
+    // sits in its first half). This is the 中华书局 point-edition style.
+    //
+    // Halving the advance is enough: the glyph's ink is not moved, so it
+    // stays where the font (or `punct_ink_shift`) put it, which is the start
+    // of the box in both writing modes. The glyph is locked against
+    // justification and against the consecutive-punctuation rules, so the
+    // half box survives line breaking and justification.
+    if matches!(punct_adjust, PunctAdjust::Half) {
+        // Whether the glyphs are set upright in vertical writing mode. In that
+        // case, the advance runs along the line, which is the font's `y` axis.
+        let upright = ctx.styles.resolve(TextElem::dir).axis() == Axis::Y
+            && !ctx.sideways;
+
+        for glyph in ctx.glyphs.iter_mut() {
+            if is_half_width_punct(glyph.c) {
+                glyph.adjustability = Adjustability::default();
+                glyph.grid_locked = true;
+                // The half box must not grow back through `extra_justification`.
+                glyph.is_justifiable = false;
+
+                // Only fullwidth punctuation is compressed. A mark that is
+                // already half an em wide (e.g. the western quotation marks in
+                // a proportional font) would be squeezed to a quarter of an em
+                // otherwise.
+                if glyph.x_advance.get() >= FULL_WIDTH_ADVANCE {
+                    glyph.x_advance = Em::new(glyph.x_advance.get() / 2.0);
+                    // The ink has to stay inside the halved box. Otherwise it
+                    // would reach into the box of the next character.
+                    if upright {
+                        compensate_ink(glyph);
+                    }
+                }
+            } else if is_sentence_final_punct(glyph.c) {
+                glyph.adjustability = Adjustability::default();
+                glyph.grid_locked = true;
+            }
+        }
+        return;
     }
 
     // Languages without CJK punctuation rules keep the natural width of their
@@ -1515,6 +1731,19 @@ fn calculate_adjustability(ctx: &mut ShapingContext, lang: Lang, region: Option<
             let left_delta = glyph.shrinkability().1.min(delta);
             glyph.shrink_right(left_delta);
             next.shrink_left(delta - left_delta);
+        }
+    }
+
+    // With `text.punct-adjust: grid`, fullwidth punctuation keeps its full em
+    // box when a line is broken or justified, so that a line never depends on
+    // squeezed punctuation to fit and every character occupies exactly one
+    // cell of the character grid. The rule-based adjustments above (consecutive
+    // punctuation, line start and line end) stay in effect.
+    if matches!(punct_adjust, PunctAdjust::Grid) {
+        for glyph in ctx.glyphs.iter_mut() {
+            if glyph.is_cjk_punctuation() {
+                glyph.grid_locked = true;
+            }
         }
     }
 }
@@ -1647,6 +1876,8 @@ fn is_cjk_left_aligned_punctuation(
             | '｠'
             | '〙'
             | '〟'
+            // The vertical presentation forms of the closing brackets.
+            | '\u{FE42}' | '\u{FE44}'
     )
 }
 
@@ -1677,6 +1908,8 @@ fn is_cjk_right_aligned_punctuation(
             | '｟'
             | '〘'
             | '〝'
+            // The vertical presentation forms of the opening brackets.
+            | '\u{FE41}' | '\u{FE43}'
     )
 }
 

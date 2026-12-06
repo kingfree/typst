@@ -10,7 +10,7 @@ use crate::foundations::{
     Content, NativeElement, Packed, ShowSet, Smart, StyleChain, Styles, Synthesize, elem,
 };
 use crate::introspection::{Count, Counter, CounterUpdate};
-use crate::layout::{BlockElem, Em, Length};
+use crate::layout::{Axis, BlockElem, Em, Length};
 use crate::model::{Numbering, Outlinable, Refable, Supplement};
 use crate::text::{FontWeight, LocalName, TextElem, TextSize};
 
@@ -308,8 +308,20 @@ impl ShowSet for Packed<HeadingElem> {
         let mut out = Styles::new();
         out.set(TextElem::size, TextSize(size.into()));
         out.set(TextElem::weight, FontWeight::BOLD);
-        out.set(BlockElem::above, Smart::Custom(above.into()));
-        out.set(BlockElem::below, Smart::Custom(below.into()));
+        // In vertical writing mode the block spacing of a heading lands on the
+        // **column axis**, not on the text's block axis. The horizontal-oriented
+        // spacing above (1.8em / 0.75em, scaled by the heading size) therefore
+        // pushes every column after the heading off the character grid: in a
+        // 18pt/29.52pt book it shifted them by 0.54em (9.75pt) and left the
+        // heading's own note off the column axis by half a cell.
+        //
+        // In vertical mode we keep the spacing at auto, so it follows the
+        // paragraph spacing and the column advance stays exactly one line
+        // pitch. Horizontal writing is unaffected.
+        if styles.resolve(TextElem::dir).axis() != Axis::Y {
+            out.set(BlockElem::above, Smart::Custom(above.into()));
+            out.set(BlockElem::below, Smart::Custom(below.into()));
+        }
         out.set(BlockElem::sticky, true);
         out
     }

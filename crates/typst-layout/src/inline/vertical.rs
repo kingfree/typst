@@ -161,6 +161,8 @@ pub(super) fn is_rotated_upright(c: char) -> bool {
         | '\u{3030}'                // Wavy dash
         | '\u{30A0}'                // Katakana-hiragana double hyphen
         | '\u{30FC}'                // Prolonged sound mark
+        | '\u{FE41}'..='\u{FE44}'   // Vertical corner and square brackets
+        | '\u{FE47}'..='\u{FE48}'   // Vertical em dash, vertical wavy dash
         | '\u{FE49}'..='\u{FE4F}'   // Dashed overline, centreline overline, wavy overline
         | '\u{FE58}'..='\u{FE5E}'   // Small em dash, small parentheses, small brackets
         | '\u{FE63}'..='\u{FE66}'   // Small hyphen-minus, small less-than/greater-than
@@ -350,14 +352,14 @@ pub(super) fn build_vertical(
 
                 let (advance, along) = if kept {
                     let adjustability_left = if justification_ratio < 0.0 {
-                        glyph.shrinkability().0
+                        glyph.just_shrinkability().0
                     } else {
-                        glyph.stretchability().0
+                        glyph.just_stretchability().0
                     };
                     let adjustability_right = if justification_ratio < 0.0 {
-                        glyph.shrinkability().1
+                        glyph.just_shrinkability().1
                     } else {
-                        glyph.stretchability().1
+                        glyph.just_stretchability().1
                     };
 
                     let justification_left = adjustability_left * justification_ratio;
@@ -484,6 +486,118 @@ pub(super) fn build_vertical(
 
     frame.modify_shaped_text(shaped.styles);
     frame
+}
+
+/// Where the ink of a punctuation glyph sits within its em box in vertical
+/// writing mode.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(super) enum PunctPosition {
+    /// The upper right corner of the em box. This is what Japanese and
+    /// mainland Chinese vertical text use for the marks.
+    Corner,
+    /// The center of the em box. This is what Taiwanese vertical text uses for
+    /// the marks (CLReq 2.1.2, 教育部《重訂標點符號手冊》).
+    Center,
+}
+
+/// Where the ink of the given character has to sit in vertical writing mode,
+/// if its position has to be corrected at all.
+///
+/// The marks (`、。，：；？！`) and the small kana keep their glyph in vertical
+/// text (UCD `VerticalOrientation = U`), but the glyph moves within the em box:
+/// from the lower left corner (horizontal) to the upper right corner (vertical).
+/// Fonts provide the moved glyph through the `vert` feature. If a font does
+/// not, the layout has to move the ink itself.
+///
+/// Taiwanese style is the exception: There the marks sit in the center of the
+/// em box, so they are repositioned even when the font provides a `vert` glyph
+/// (which would put them into the corner).
+pub(super) fn vertical_punct_position(
+    c: char,
+    style: CjkPunctStyle,
+) -> Option<PunctPosition> {
+    let is_mark = matches!(
+        c,
+        '，' | '。' | '．' | '、' | '：' | '；' | '？' | '！' | '\u{FF61}' | '\u{FF64}'
+    );
+    let is_small_kana = matches!(
+        c,
+        '\u{3041}'..='\u{3049}'
+            | '\u{3063}'
+            | '\u{3083}'
+            | '\u{3085}'
+            | '\u{3087}'
+            | '\u{308E}'
+            | '\u{30A1}'..='\u{30A9}'
+            | '\u{30C3}'
+            | '\u{30E3}'
+            | '\u{30E5}'
+            | '\u{30E7}'
+            | '\u{30EE}'
+    );
+
+    if !is_mark && !is_small_kana {
+        return None;
+    }
+
+    if is_mark && matches!(style, CjkPunctStyle::Cns) {
+        Some(PunctPosition::Center)
+    } else {
+        Some(PunctPosition::Corner)
+    }
+}
+
+/// By how much the ink of an upright glyph has to be moved so that it sits at
+/// the requested position within its vertical em box.
+///
+/// `along` is the offset of the glyph's origin below the top edge of the em
+/// box and `across` its offset to the right of the em box's left edge (both in
+/// em, as produced by [`vertical_metrics`]). The returned shift is `(across,
+/// along)`: towards the right of the page and down the line.
+///
+/// The em box is one em wide and one em long. Its left edge sits half an em to
+/// the left of the column's axis, which is why `across` is measured from there.
+pub(super) fn punct_ink_shift(
+    font: &FontInstance,
+    glyph_id: u16,
+    position: PunctPosition,
+    along: Em,
+    across: Em,
+) -> Option<(Em, Em)> {
+    let ttf = font.ttf();
+    let upem = ttf.units_per_em() as f64;
+    if upem <= 0.0 {
+        return None;
+    }
+
+    // The glyph's ink in font units (Y-up).
+    let bbox = ttf.glyph_bounding_box(GlyphId(glyph_id))?;
+    let ink_x = (bbox.x_min as f64 + bbox.x_max as f64) / 2.0 / upem;
+    let ink_y = (bbox.y_min as f64 + bbox.y_max as f64) / 2.0 / upem;
+
+    // The ink's center within the em box, normalized to `0..=1`: `0` is the
+    // left edge and the top edge, `1` the right edge and the bottom edge.
+    let cx = 0.5 + across.get() + ink_x;
+    let cy = along.get() - ink_y;
+
+    let (target_x, target_y) = match position {
+        // The corner position mirrors the horizontal placement through the
+        // center of the em box: ink that sits in the lower left corner
+        // horizontally belongs into the upper right corner vertically.
+        //
+        // Some fonts ship a default glyph that is already positioned for
+        // vertical text. Moving those would push the ink into the opposite
+        // corner, so they are left alone.
+        PunctPosition::Corner => {
+            if cx >= 0.5 && cy <= 0.5 {
+                return None;
+            }
+            (1.0 - cx, 1.0 - cy)
+        }
+        PunctPosition::Center => (0.5, 0.5),
+    };
+
+    Some((Em::new(target_x - cx), Em::new(target_y - cy)))
 }
 
 #[cfg(test)]

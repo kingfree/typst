@@ -11,9 +11,9 @@ use typst_library::introspection::{
     SplitLocator,
 };
 use typst_library::layout::{
-    Abs, AlignElem, Alignment, Axes, Binding, ColumnsElem, Dir, Fragment, Frame, FrameItem,
-    GroupItem, HAlignment, Length, OuterVAlignment, PageElem, Paper, Point, Ratio, Region,
-    Regions, Rel, Sides, Size, Transform, VAlignment,
+    Abs, AlignElem, Alignment, Axes, Binding, ColumnAxis, ColumnsElem, Dir, Fragment, Frame,
+    FrameItem, GroupItem, HAlignment, Length, OuterVAlignment, PageElem, Paper, Point, Ratio,
+    Region, Regions, Rel, Sides, Size, Transform, VAlignment,
 };
 use typst_library::model::{ArtifactKind, Numbering};
 use typst_library::routines::Pair;
@@ -219,6 +219,7 @@ fn layout_page_run_impl(
                 balanced: styles.get(ColumnsElem::balanced),
                 gutter,
                 separator: styles.get_cloned(ColumnsElem::separator),
+                axis: ColumnAxis::Auto,
             },
             FlowMode::Root,
         )?
@@ -315,6 +316,7 @@ fn layout_vertical_columns<'a>(
             balanced: false,
             gutter: Rel::zero(),
             separator: None,
+            axis: ColumnAxis::Auto,
         },
         FlowMode::Root,
     )?;

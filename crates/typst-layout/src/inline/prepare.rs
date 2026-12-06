@@ -1,4 +1,5 @@
 use either::Either;
+use typst_library::diag::warning;
 use typst_library::layout::{Dir, Em};
 use typst_library::text::TextElem;
 use unicode_bidi::{BidiInfo, Level as BidiLevel};
@@ -114,6 +115,9 @@ pub fn prepare<'a>(
         add_cjk_latin_spacing(&mut items);
     }
 
+    // Warn about characters that no font provides a glyph for.
+    warn_missing_glyphs(engine, &items, &spans);
+
     Ok(Preparation {
         config,
         text,
@@ -176,5 +180,50 @@ fn add_cjk_latin_spacing(items: &mut [(Range, Item)]) {
             }
         }
         prev = item;
+    }
+}
+
+/// Warns about characters that are missing from all fonts.
+///
+/// Such characters are rendered with the font's `.notdef` glyph, which looks
+/// like a crossed-out box. Since the character is also missing from the PDF's
+/// text layer, this is easy to overlook, so we warn about it. The warning is
+/// only emitted once per character.
+fn warn_missing_glyphs(engine: &mut Engine, items: &[(Range, Item)], spans: &SpanMapper) {
+    for (_, item) in items {
+        let Item::Text(shaped) = item else { continue };
+        for glyph in shaped.glyphs.iter() {
+            // Only tofus are of interest.
+            if glyph.glyph_id != 0 {
+                continue;
+            }
+
+            let c = glyph.c;
+            let font = &glyph.font;
+
+            // The line separator is used internally to mark a justified line
+            // break. It is never rendered, so we don't warn about it.
+            if c == '\u{2028}' {
+                continue;
+            }
+
+            // The whole run was shaped with tofus, but the font may still
+            // provide a glyph for the character itself.
+            if font.ttf().glyph_index(c).is_some() {
+                continue;
+            }
+
+            let (span, _) = spans.span_at(glyph.range.start);
+            let family = font.info().family.clone();
+            engine.sink.warn_missing_glyph(
+                warning!(
+                    span,
+                    "character `{c}` (U+{:04X}) is missing from the font family `{family}`",
+                    c as u32;
+                    hint: "the character will be rendered as a missing glyph"
+                ),
+                c,
+            );
+        }
     }
 }

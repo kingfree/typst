@@ -140,6 +140,142 @@ Tôi là người Việt Nam. Ý tưởng mới.
 #set par(leading: 5pt)
 あいうえお。かきくけこ、
 
+--- vertical-punct-adjust-solid paged ---
+// With `text.punct-adjust: solid`, fullwidth punctuation is never compressed,
+// neither by the consecutive punctuation rules nor by justification, so every
+// character occupies exactly one cell of the character grid.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt, justify: true)
+#set text(punct-adjust: "solid")
+「そうか、」と彼は言った。「では、……。」
+
+--- vertical-punct-adjust-auto paged ---
+// The line is 7.5em long, so eight characters only fit if the full stop is
+// squeezed. With the default `text.punct-adjust: auto`, the line breaker is
+// allowed to do that.
+#set page(width: 100pt, height: 95pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt, justify: true)
+一二三四五六七。八
+
+--- vertical-punct-adjust-grid paged ---
+// With `text.punct-adjust: grid`, the rule-based compression of consecutive
+// punctuation and of line-start / line-end punctuation stays in effect, but
+// justification and the line breaker may not squeeze punctuation to fit a line.
+// Compared to `vertical-punct-adjust-auto`, the full stop moves to the next
+// column and the first column is justified over six characters instead.
+#set page(width: 100pt, height: 95pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt, justify: true)
+#set text(punct-adjust: "grid")
+一二三四五六七。八
+
+--- vertical-punct-adjust-half paged ---
+// With `text.punct-adjust: half`, the reading marks and the paired punctuation
+// take half an em box, with the ink at the start of the box, while the
+// sentence-final marks keep a full one. Compared to
+// `vertical-punct-adjust-solid`, the commas and the quotation marks are half
+// as wide, so the text needs fewer columns.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt, justify: true)
+#set text(punct-adjust: "half")
+「そうか、」と彼は言った。「では、……。」
+
+--- vertical-punct-adjust-half-fit paged ---
+// The line is 7.5em long. With `text.punct-adjust: half`, the comma takes half
+// a cell, so all eight characters fit into the first column; with `solid` the
+// comma would push the last character into a second column.
+#set page(width: 100pt, height: 95pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt, justify: true)
+#set text(punct-adjust: "half")
+一二三四五六，八
+
+--- vertical-vertical-forms paged ---
+// The vertical forms of the brackets and the dashes (U+FE41..U+FE44, U+FE47,
+// U+FE48) are set like the characters they correspond to.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt)
+// Warning: 34-42 character `﹇` (U+FE47) is missing from the font family `Noto Serif CJK JP`
+// Hint: 34-42 the character will be rendered as a missing glyph
+// Warning: 42-50 character `﹈` (U+FE48) is missing from the font family `Noto Serif CJK JP`
+// Hint: 42-50 the character will be rendered as a missing glyph
+"\u{FE41}\u{FE42}\u{FE43}\u{FE44}\u{FE47}\u{FE48}"
+
+--- vertical-punct-adjust-half-ink paged ---
+// With `text.punct-adjust: "half"`, the fullwidth punctuation that measures
+// one em is halved and its ink is moved into the remaining half of the cell,
+// so that it does not overlap the following character.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt)
+#set text(punct-adjust: "half")
+甲：乙。丙「丁」戊
+
+--- vertical-line-thickness paged ---
+// A line that only holds smaller text is still as thick as the paragraph's base
+// font size, so that the column pitch stays the same and the character grid is
+// not broken by a column of notes.
+#set page(width: 60pt, height: 40pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt)
+本文#text(size: 0.75em)[注釈]
+
+--- vertical-columns-inline paged ---
+// With `axis: "inline"`, the region is split along the line direction: In
+// vertical writing mode, this produces two bands that lie above each other
+// (上下分栏). Within a band, the lines still progress from right to left.
+#set page(width: 120pt, height: 120pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 4pt)
+#columns(2, gutter: 8pt, axis: "inline")[
+  一#linebreak()二#linebreak()三#linebreak()四#linebreak()五#linebreak()六#linebreak()七#linebreak()八#linebreak()九#linebreak()十#linebreak()甲#linebreak()乙#linebreak()丙#linebreak()丁#linebreak()
+]
+
+--- vertical-columns-block paged ---
+// With `axis: "block"`, the region is split along the block direction: In
+// vertical writing mode, this produces two columns that lie next to each
+// other, the first one on the right.
+#set page(width: 120pt, height: 120pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 4pt)
+#columns(2, gutter: 4pt, axis: "block")[
+  吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。
+]
+
+--- vertical-columns-inline-separator paged ---
+// The separator between two bands runs along the block direction, so that it
+// separates the bands from each other.
+#set page(width: 120pt, height: 120pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 4pt)
+#columns(2, gutter: 8pt, axis: "inline", separator: line(stroke: 0.4pt))[
+  一#linebreak()二#linebreak()三#linebreak()四#linebreak()五#linebreak()六#linebreak()七#linebreak()八#linebreak()九#linebreak()十#linebreak()甲#linebreak()乙#linebreak()丙#linebreak()丁#linebreak()
+]
+
+--- columns-inline-horizontal paged ---
+// In horizontal writing mode, `axis: "inline"` is the default behavior:
+// The columns lie next to each other.
+#set page(width: 200pt, height: 120pt, margin: 10pt)
+#set text(size: 8pt)
+#set par(leading: 4pt)
+#columns(2, gutter: 8pt, axis: "inline")[
+  A#linebreak()B#linebreak()C#linebreak()D#linebreak()E#linebreak()F#linebreak()G#linebreak()H#linebreak()I#linebreak()J
+]
+
+--- columns-block-horizontal paged ---
+// In horizontal writing mode, `axis: "block"` produces bands that lie above
+// each other.
+#set page(width: 200pt, height: 120pt, margin: 10pt)
+#set text(size: 8pt)
+#set par(leading: 4pt)
+#columns(2, gutter: 8pt, axis: "block")[
+  A#linebreak()B#linebreak()C#linebreak()D#linebreak()E#linebreak()F#linebreak()G#linebreak()H#linebreak()I#linebreak()J
+]
+
 --- vertical-btt eval ---
 // Bottom-to-top text is not supported.
 // Error: 16-19 bottom-to-top text direction is not supported

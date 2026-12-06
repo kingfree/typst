@@ -10,11 +10,11 @@ use typst_library::introspection::{
     SplitLocator, Tag,
 };
 use typst_library::layout::{
-    Abs, Axes, Dir, FixedAlignment, Fragment, Frame, FrameItem, FrameParent, Inherit,
+    Abs, Axes, Axis, FixedAlignment, Fragment, Frame, FrameItem, FrameParent, Inherit,
     OuterHAlignment, PlacementScope, Point, Region, Regions, Rel, Size,
 };
 use typst_library::model::{
-    ArtifactKind, FootnoteElem, FootnoteEntry, LineNumberingScope, Numbering,
+    ArtifactKind, FootnoteElem, FootnoteEntry, FootnoteReset, LineNumberingScope, Numbering,
     ParLineMarker,
 };
 use typst_syntax::Span;
@@ -231,9 +231,9 @@ impl<'a, 'b> Composer<'a, 'b, '_, '_> {
             return self.column(locator, regions).map(|(frame, ..)| frame);
         }
 
-        // In vertical writing mode, the columns are stacked along the block axis.
-        if self.config.vertical {
-            return self.page_contents_vertical(locator, regions);
+        // If the region is split along the block axis, the columns are stacked along it.
+        if self.config.columns.split_axis == Axis::Y {
+            return self.page_contents_block(locator, regions);
         }
 
         // Create a backlog for multi-column layout.
@@ -281,7 +281,7 @@ impl<'a, 'b> Composer<'a, 'b, '_, '_> {
                 && !column_separator_height.min(last_separator_height).is_zero()
             {
                 let mid = offset + 0.5 * self.config.columns.gutter;
-                let x = if self.config.columns.dir == Dir::LTR {
+                let x = if self.config.columns.x_forward() {
                     mid
                 } else {
                     regions.size.x - mid
@@ -305,7 +305,7 @@ impl<'a, 'b> Composer<'a, 'b, '_, '_> {
             }
 
             let width = frame.width();
-            let x = if self.config.columns.dir == Dir::LTR {
+            let x = if self.config.columns.x_forward() {
                 offset
             } else {
                 regions.size.x - offset - width
@@ -336,14 +336,12 @@ impl<'a, 'b> Composer<'a, 'b, '_, '_> {
         Ok(output)
     }
 
-    /// Lay out the inner contents of a container/page in vertical writing mode with multiple
-    /// columns (段組み).
+    /// Lay out the inner contents of a container/page that is split along the block axis.
     ///
-    /// In the transposed coordinate system of vertical writing mode, `x` runs along the line and
-    /// `y` is the block axis. The columns are therefore regions of the flow that are stacked along
-    /// `y`; the first column ends up at the right of the page. Each column spans the whole line
-    /// length.
-    fn page_contents_vertical(
+    /// The columns are regions of the flow that are stacked along `y`, the block axis. In
+    /// vertical writing mode, the first column ends up at the right of the page. Each column
+    /// spans the whole line length.
+    fn page_contents_block(
         &mut self,
         locator: Locator,
         regions: Regions,
@@ -509,6 +507,18 @@ impl<'a, 'b> Composer<'a, 'b, '_, '_> {
             self.work.footnote_spill = Some(spill);
         }
 
+        // Reset the footnote counter at the start of a page, so that the
+        // footnotes are numbered per page. Like the footnotes themselves, this
+        // only happens in the root flow.
+        let footnote_reset = if self.config.mode == FlowMode::Root
+            && self.column == 0
+            && self.config.footnote.reset == FootnoteReset::Page
+        {
+            Some(layout_footnote_reset(self.engine, self.config, locator.relayout())?)
+        } else {
+            None
+        };
+
         let insertions = std::mem::take(&mut self.column_insertions);
         let mut output = insertions.finalize(
             self.work,
@@ -516,6 +526,12 @@ impl<'a, 'b> Composer<'a, 'b, '_, '_> {
             inner,
             self.column_balancing_height,
         );
+
+        // The reset must precede the page's content in the document, so that
+        // it affects the numbering of the footnotes on this page.
+        if let Some(reset) = footnote_reset {
+            output.prepend_frame(Point::zero(), reset);
+        }
 
         // Lay out per-column line numbers.
         if let Some(line_config) = &self.config.line_numbers {
@@ -1211,6 +1227,27 @@ fn layout_line_numbers(
     }
 
     Ok(())
+}
+
+/// Creates a frame that resets the footnote counter.
+///
+/// This is used to number the footnotes per page instead of continuously.
+fn layout_footnote_reset(
+    engine: &mut Engine,
+    config: &Config,
+    locator: Locator,
+) -> SourceResult<Frame> {
+    let mut locator = locator.split();
+    let counter = Counter::of(FootnoteElem::ELEM);
+    let update = CounterUpdate::Set(CounterState::init(false));
+    let content = counter.update(Span::detached(), update);
+    crate::layout_frame(
+        engine,
+        &content,
+        locator.next(&()),
+        config.shared,
+        Region::new(Axes::splat(Abs::zero()), Axes::splat(false)),
+    )
 }
 
 /// Creates a frame that resets the line number counter.

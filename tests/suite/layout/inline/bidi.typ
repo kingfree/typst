@@ -65,11 +65,30 @@ Lריווח #h(1cm) R
 #show raw: set text(dir:rtl)
 לתכנת בעברית `אם א == ב:`
 
+// Upstream added a `bidi-vertical` test that requires `dir: ttb` to fail.
+// This fork supports vertical writing, so that test does not apply here; the
+// rejection of `dir: btt` is covered in `layout/inline/vertical.typ`.
 --- issue-1373-bidi-tofus paged ---
 // Test that shaping missing characters in both left-to-right and
 // right-to-left directions does not cause a crash.
+// Warning: 2-32 character `֓` (U+0593) is missing from the font family `Libertinus Serif`
+// Hint: 2-32 the character will be rendered as a missing glyph
+// Warning: 2-32 character `֒` (U+0592) is missing from the font family `Libertinus Serif`
+// Hint: 2-32 the character will be rendered as a missing glyph
+// Warning: 2-32 character `֑` (U+0591) is missing from the font family `Libertinus Serif`
+// Hint: 2-32 the character will be rendered as a missing glyph
+// Warning: 2-32 character `֐` (U+0590) is missing from the font family `Libertinus Serif`
+// Hint: 2-32 the character will be rendered as a missing glyph
 #"\u{590}\u{591}\u{592}\u{593}"
 
+// Warning: 2-40 character `𰀀` (U+30000) is missing from the font family `Libertinus Serif`
+// Hint: 2-40 the character will be rendered as a missing glyph
+// Warning: 2-40 character `𰀁` (U+30001) is missing from the font family `Libertinus Serif`
+// Hint: 2-40 the character will be rendered as a missing glyph
+// Warning: 2-40 character `𰀂` (U+30002) is missing from the font family `Libertinus Serif`
+// Hint: 2-40 the character will be rendered as a missing glyph
+// Warning: 2-40 character `𰀃` (U+30003) is missing from the font family `Libertinus Serif`
+// Hint: 2-40 the character will be rendered as a missing glyph
 #"\u{30000}\u{30001}\u{30002}\u{30003}"
 
 --- issue-5490-bidi-invalid-range paged ---

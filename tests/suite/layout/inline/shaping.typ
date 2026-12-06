@@ -46,6 +46,10 @@ Aب😀🏞سمB
 01️⃣2
 
 // Tofus are rendered with the first font.
+// Warning: 1-6 character `ዲ` (U+12F2) is missing from the font family `Libertinus Serif`
+// Hint: 1-6 the character will be rendered as a missing glyph
+// Warning: 1-6 character `ሞ` (U+121E) is missing from the font family `Libertinus Serif`
+// Hint: 1-6 the character will be rendered as a missing glyph
 A🐈ዲሞB
 
 --- shaping-emoji-basic paged ---

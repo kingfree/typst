@@ -996,8 +996,8 @@ impl Estimates {
             if let Item::Text(shaped) = item {
                 for g in shaped.glyphs.iter() {
                     let byte_len = g.range.len();
-                    let stretch = g.stretchability().0 + g.stretchability().1;
-                    let shrink = g.shrinkability().0 + g.shrinkability().1;
+                    let stretch = g.just_stretchability().0 + g.just_stretchability().1;
+                    let shrink = g.just_shrinkability().0 + g.just_shrinkability().1;
                     widths.push(byte_len, g.x_advance.at(g.size));
                     stretchability.push(byte_len, stretch.at(g.size));
                     shrinkability.push(byte_len, shrink.at(g.size));

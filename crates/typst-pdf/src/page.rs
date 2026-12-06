@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 
 use krilla::page::{NumberingStyle, PageLabel};
-use typst_library::model::Numbering;
+use typst_library::model::{Numbering, NumberingSystem};
 
 pub(crate) trait PageLabelExt {
     /// Create a new `PageLabel` from a `Numbering` applied to a page
@@ -28,11 +28,15 @@ impl PageLabelExt for PageLabel {
             use codex::numeral_systems::NamedNumeralSystem as System;
             use krilla::page::NumberingStyle as Style;
             match system {
-                System::Arabic => Some(Style::Arabic),
-                System::LowerRoman => Some(Style::LowerRoman),
-                System::UpperRoman => Some(Style::UpperRoman),
-                System::LowerLatin if number <= 26 => Some(Style::LowerAlpha),
-                System::UpperLatin if number <= 26 => Some(Style::UpperAlpha),
+                NumberingSystem::Named(System::Arabic) => Some(Style::Arabic),
+                NumberingSystem::Named(System::LowerRoman) => Some(Style::LowerRoman),
+                NumberingSystem::Named(System::UpperRoman) => Some(Style::UpperRoman),
+                NumberingSystem::Named(System::LowerLatin) if number <= 26 => {
+                    Some(Style::LowerAlpha)
+                }
+                NumberingSystem::Named(System::UpperLatin) if number <= 26 => {
+                    Some(Style::UpperAlpha)
+                }
                 _ => None,
             }
         } else {

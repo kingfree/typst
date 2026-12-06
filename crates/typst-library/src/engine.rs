@@ -167,6 +167,9 @@ pub struct Sink {
     warnings: EcoVec<SourceDiagnostic>,
     /// Hashes of all warning's spans and messages for warning deduplication.
     warnings_set: FxHashSet<u128>,
+    /// Characters that were reported as missing from all fonts. This is used
+    /// to only warn once per character.
+    missing_glyphs: FxHashSet<char>,
     /// A sequence of traced values for a span.
     values: EcoVec<(Value, Option<Styles>)>,
 }
@@ -229,6 +232,16 @@ impl Sink {
         let hash = typst_utils::hash128(&(&warning.span, &warning.message));
         if self.warnings_set.insert(hash) {
             self.warnings.push(warning);
+        }
+    }
+
+    /// Warn about a character that is missing from all fonts.
+    ///
+    /// The warning is only emitted once per character, so that a character
+    /// that occurs many times does not produce a flood of warnings.
+    pub fn warn_missing_glyph(&mut self, warning: SourceDiagnostic, c: char) {
+        if self.missing_glyphs.insert(c) {
+            self.warn(warning);
         }
     }
 

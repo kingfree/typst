@@ -19,6 +19,29 @@ Fourth #footnote[F]
 A #footnote([I: ] + lines(6) + footnote[II])
 B #footnote[III]
 
+--- footnote-reset-page paged ---
+// With `footnote(reset: "page")`, the footnote numbering restarts on every
+// page: Both the marker in the text and the entry at the bottom of the page
+// are numbered per page.
+#set page(height: 100pt)
+#set footnote(reset: "page")
+
+A #footnote[First page.]
+
+#pagebreak()
+
+B #footnote[Second page.]
+
+--- footnote-reset-none paged ---
+// Without the reset, the footnote numbering continues throughout the document.
+#set page(height: 100pt)
+
+A #footnote[First page.]
+
+#pagebreak()
+
+B #footnote[Second page.]
+
 --- footnote-entry paged ---
 // Test customization.
 #show footnote: set text(red)

@@ -666,6 +666,21 @@ pub fn commit<'l>(
         remaining = Abs::zero();
     }
 
+    // In vertical writing mode, a line that contains content is at least as
+    // thick as the paragraph's base font size, even if it only holds smaller
+    // text (notes, ruby, superscripts). Otherwise a column that happens to
+    // hold only small text would be narrower than the body columns and the
+    // column pitch would change, which breaks the character grid. A line whose
+    // content is larger than the base size keeps its own thickness.
+    //
+    // Lines without any extent (e.g. a line that only carries a zero-height
+    // indent box) keep their zero thickness.
+    if p.config.vertical && top + bottom > Abs::zero() {
+        let half = p.config.font_size / 2.0;
+        top.set_max(half);
+        bottom.set_max(half);
+    }
+
     let size = Size::new(width, top + bottom);
     let mut output = Frame::soft(size);
     output.set_baseline(top);

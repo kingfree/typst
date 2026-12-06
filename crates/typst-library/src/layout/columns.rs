@@ -1,6 +1,7 @@
 use std::num::NonZeroUsize;
 
-use crate::foundations::{Content, elem};
+use crate::diag::bail;
+use crate::foundations::{Content, Str, cast, elem};
 use crate::layout::{Length, Ratio, Rel};
 
 /// Separates a region into multiple equally sized columns.
@@ -85,6 +86,23 @@ pub struct ColumnsElem {
     #[default(false)]
     pub balanced: bool,
 
+    /// The axis along which the region is split into columns.
+    ///
+    /// - `{auto}`: The columns are split along the inline axis (the
+    ///   direction in which the lines of text run) in horizontal writing mode
+    ///   and along the block axis in vertical writing mode. This is the
+    ///   default.
+    /// - `{block}`: The region is always split along the block axis (the
+    ///   direction in which the lines of text stack). In vertical writing
+    ///   mode, this produces columns that lie next to each other, in
+    ///   horizontal writing mode, bands that lie above each other.
+    /// - `{inline}`: The region is always split along the inline axis. In
+    ///   vertical writing mode, this produces bands that lie above each
+    ///   other (上下分栏), in horizontal writing mode, columns that lie next
+    ///   to each other.
+    #[default(ColumnAxis::Auto)]
+    pub axis: ColumnAxis,
+
     /// The separator to place between each pair of non-empty columns.
     ///
     /// By default, the content is centered and @line[lines] use a length of
@@ -165,4 +183,32 @@ pub struct ColbreakElem {
     /// already empty.
     #[default(false)]
     pub weak: bool,
+}
+
+/// The axis along which a region is split into columns.
+#[derive(Debug, Default, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum ColumnAxis {
+    /// Split along the inline axis in horizontal writing mode and along the
+    /// block axis in vertical writing mode.
+    #[default]
+    Auto,
+    /// Split along the block axis.
+    Block,
+    /// Split along the inline axis.
+    Inline,
+}
+
+cast! {
+    ColumnAxis,
+    self => match self {
+        Self::Auto => "auto".into_value(),
+        Self::Block => "block".into_value(),
+        Self::Inline => "inline".into_value(),
+    },
+    v: Str => match v.as_str() {
+        "auto" => Self::Auto,
+        "block" => Self::Block,
+        "inline" => Self::Inline,
+        _ => bail!("axis must be \"auto\", \"block\" or \"inline\""),
+    },
 }

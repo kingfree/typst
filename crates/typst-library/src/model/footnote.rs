@@ -8,7 +8,7 @@ use typst_utils::{NonZeroExt, singleton};
 use crate::diag::{At, SourceResult, StrResult, bail};
 use crate::engine::Engine;
 use crate::foundations::{
-    Content, Label, NativeElement, Packed, ShowSet, Smart, StyleChain, Styles, cast,
+    Content, Label, NativeElement, Packed, ShowSet, Smart, Str, StyleChain, Styles, cast,
     elem, scope,
 };
 use crate::introspection::{
@@ -79,6 +79,16 @@ pub struct FootnoteElem {
     /// ```
     #[default(Numbering::Pattern(NumberingPattern::from_str("1").unwrap()))]
     pub numbering: Numbering,
+
+    /// When to reset the footnote numbering.
+    ///
+    /// - `{none}`: The footnote numbering continues throughout the document.
+    ///   This is the default.
+    /// - `{page}`: The footnote numbering starts over at 1 on every page.
+    ///   Both the reference in the text and the entry at the bottom of the
+    ///   page are numbered per page.
+    #[default(FootnoteReset::None)]
+    pub reset: FootnoteReset,
 
     /// The content to put into the footnote. Can also be the label of another
     /// footnote this one should point to.
@@ -363,3 +373,26 @@ impl FootnoteContainer {
 /// that's not needed anymore.
 #[elem(Locatable)]
 pub struct FootnoteMarker {}
+
+/// When to reset the footnote numbering.
+#[derive(Debug, Default, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum FootnoteReset {
+    /// Never reset the numbering.
+    #[default]
+    None,
+    /// Reset the numbering at the start of every page.
+    Page,
+}
+
+cast! {
+    FootnoteReset,
+    self => match self {
+        Self::None => "none".into_value(),
+        Self::Page => "page".into_value(),
+    },
+    v: Str => match v.as_str() {
+        "none" => Self::None,
+        "page" => Self::Page,
+        _ => bail!("footnote reset must be \"none\" or \"page\""),
+    },
+}

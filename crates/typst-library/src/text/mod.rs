@@ -546,6 +546,29 @@ pub struct TextElem {
     #[ghost]
     pub dir: TextDir,
 
+    /// How fullwidth CJK punctuation may be compressed.
+    ///
+    /// - `{auto}`: Punctuation takes part in justification and in the
+    ///   consecutive-punctuation compression rules of CLReq / JLReq. This is
+    ///   the default.
+    /// - `{grid}`: Punctuation keeps its full em box when a line is justified,
+    ///   so that every character occupies exactly one cell of the character
+    ///   grid. Consecutive punctuation and the line-start / line-end rules
+    ///   still apply.
+    /// - `{solid}`: Punctuation is never compressed.
+    /// - `{half}`: The reading marks (`，、；：`) and the paired punctuation
+    ///   (`「」『』《》〈〉（）【】〔〕〖〗“”‘’`) take half an em box, with the ink
+    ///   at its start; the sentence-final marks (`。？！．`) keep a full em box
+    ///   with the ink in its first half. This is the 中华书局 (Zhonghua Book
+    ///   Company) point-edition style, where a comma occupies half a cell and
+    ///   a full stop a whole one. Nothing is compressed further: neither by
+    ///   justification nor by the consecutive-punctuation rules.
+    ///
+    /// This is most useful in vertical writing mode (`text.dir: ttb`), where a
+    /// strict character grid (字格) is common in Chinese and Japanese books.
+    #[ghost]
+    pub punct_adjust: PunctAdjust,
+
     /// Whether to hyphenate text to improve line breaking. When `{auto}`, text
     /// will be hyphenated if and only if justification is enabled.
     ///
@@ -1272,6 +1295,41 @@ impl TryInto<VerticalFontMetric> for BottomEdgeMetric {
             Self::Bounds => Err(()),
         }
     }
+}
+
+/// How fullwidth CJK punctuation may be compressed.
+#[derive(Debug, Default, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum PunctAdjust {
+    /// Punctuation takes part in justification and in the consecutive
+    /// punctuation compression rules.
+    #[default]
+    Auto,
+    /// Punctuation keeps its full em box when a line is justified.
+    Grid,
+    /// Punctuation is never compressed.
+    Solid,
+    /// Reading marks and paired punctuation take half an em box;
+    /// sentence-final marks keep a full one.
+    Half,
+}
+
+cast! {
+    PunctAdjust,
+    self => match self {
+        Self::Auto => "auto".into_value(),
+        Self::Grid => "grid".into_value(),
+        Self::Solid => "solid".into_value(),
+        Self::Half => "half".into_value(),
+    },
+    v: Str => match v.as_str() {
+        "auto" => Self::Auto,
+        "grid" => Self::Grid,
+        "solid" => Self::Solid,
+        "half" => Self::Half,
+        _ => bail!(
+            "punctuation adjustment must be \"auto\", \"grid\", \"solid\" or \"half\"",
+        ),
+    },
 }
 
 /// The direction of text and inline objects in their line.
