@@ -249,6 +249,26 @@ impl Alignment {
     #[constant(since = "forever")]
     pub const BOTTOM: Self = Alignment::V(VAlignment::Bottom);
 
+    /// Alignment to the start of the block axis: `top` in horizontal writing
+    /// mode, the first column in vertical writing mode.
+    #[constant]
+    pub const BLOCK_START: Self = Alignment::V(VAlignment::Top);
+
+    /// Alignment to the end of the block axis: `bottom` in horizontal writing
+    /// mode, the last column in vertical writing mode.
+    #[constant]
+    pub const BLOCK_END: Self = Alignment::V(VAlignment::Bottom);
+
+    /// Alignment to the start of the inline axis: `start` in horizontal writing
+    /// mode, the top of the line in vertical writing mode.
+    #[constant]
+    pub const INLINE_START: Self = Alignment::H(HAlignment::Start);
+
+    /// Alignment to the end of the inline axis: `end` in horizontal writing
+    /// mode, the bottom of the line in vertical writing mode.
+    #[constant]
+    pub const INLINE_END: Self = Alignment::H(HAlignment::End);
+
     /// The axis this alignment belongs to.
     /// - `{"horizontal"}` for `start`, `left`, `center`, `right`, and `end`
     /// - `{"vertical"}` for `top`, `horizon`, and `bottom`

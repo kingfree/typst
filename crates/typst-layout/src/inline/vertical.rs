@@ -149,7 +149,8 @@ pub(super) fn is_rotated_vertical(c: char) -> bool {
 /// does not, the layout has to rotate them itself (see [`needs_rotation_fallback`]).
 ///
 /// The list is the intersection of `VerticalOrientation = R`/`Tr` with the characters that
-/// [`is_upright`] covers, as of Unicode 17.
+/// [`is_upright`] covers, as of Unicode 18 (`tools/vo-intersect.py` regenerates it). The
+/// vertical presentation forms (U+FE41..U+FE44, U+FE47, U+FE48) are `U` and stay upright.
 pub(super) fn is_rotated_upright(c: char) -> bool {
     matches!(c,
         '\u{00B7}'                  // Middle dot
@@ -161,8 +162,6 @@ pub(super) fn is_rotated_upright(c: char) -> bool {
         | '\u{3030}'                // Wavy dash
         | '\u{30A0}'                // Katakana-hiragana double hyphen
         | '\u{30FC}'                // Prolonged sound mark
-        | '\u{FE41}'..='\u{FE44}'   // Vertical corner and square brackets
-        | '\u{FE47}'..='\u{FE48}'   // Vertical em dash, vertical wavy dash
         | '\u{FE49}'..='\u{FE4F}'   // Dashed overline, centreline overline, wavy overline
         | '\u{FE58}'..='\u{FE5E}'   // Small em dash, small parentheses, small brackets
         | '\u{FE63}'..='\u{FE66}'   // Small hyphen-minus, small less-than/greater-than
@@ -547,6 +546,18 @@ pub(super) fn vertical_punct_position(
     }
 }
 
+/// The ink bounding box of a glyph in font units, as
+/// `(x_min, y_min, x_max, y_max)`.
+///
+/// Measuring the bounding box means walking the glyph's outline, which is
+/// expensive for the complex glyphs of CJK fonts. Vertical layout needs the
+/// ink of every punctuation mark, so the result is memoized per font and glyph.
+#[comemo::memoize]
+pub(super) fn glyph_ink(font: &FontInstance, glyph_id: u16) -> Option<(i16, i16, i16, i16)> {
+    let rect = font.ttf().glyph_bounding_box(GlyphId(glyph_id))?;
+    Some((rect.x_min, rect.y_min, rect.x_max, rect.y_max))
+}
+
 /// By how much the ink of an upright glyph has to be moved so that it sits at
 /// the requested position within its vertical em box.
 ///
@@ -564,16 +575,15 @@ pub(super) fn punct_ink_shift(
     along: Em,
     across: Em,
 ) -> Option<(Em, Em)> {
-    let ttf = font.ttf();
-    let upem = ttf.units_per_em() as f64;
+    let upem = font.units_per_em();
     if upem <= 0.0 {
         return None;
     }
 
     // The glyph's ink in font units (Y-up).
-    let bbox = ttf.glyph_bounding_box(GlyphId(glyph_id))?;
-    let ink_x = (bbox.x_min as f64 + bbox.x_max as f64) / 2.0 / upem;
-    let ink_y = (bbox.y_min as f64 + bbox.y_max as f64) / 2.0 / upem;
+    let (x_min, y_min, x_max, y_max) = glyph_ink(font, glyph_id)?;
+    let ink_x = (x_min as f64 + x_max as f64) / 2.0 / upem;
+    let ink_y = (y_min as f64 + y_max as f64) / 2.0 / upem;
 
     // The ink's center within the em box, normalized to `0..=1`: `0` is the
     // left edge and the top edge, `1` the right edge and the bottom edge.

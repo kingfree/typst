@@ -17,8 +17,8 @@ use crate::introspection::{
     QueryIntrospection,
 };
 use crate::layout::{
-    Abs, Axes, Axis, BlockBody, BlockElem, BoxElem, Dir, Em, Fr, HElem, Length, Region, Rel,
-    RepeatElem, Side, Sides,
+    Abs, Axes, BlockBody, BlockElem, BoxElem, Dir, Em, Fr, HElem, Length, Region, Rel,
+    RepeatElem, Sides,
 };
 use crate::model::{HeadingElem, NumberingPattern, ParElem, PdfMarkerTag, Refable};
 use crate::text::{LocalName, SpaceElem, TextElem};
@@ -658,8 +658,7 @@ impl OutlineEntry {
         // `top` or `bottom` and thus push the entry along the block axis instead
         // of indenting its line start, so we use the start of the transposed
         // inline axis in that case.
-        let dir = styles.resolve(TextElem::dir);
-        let start = if dir.axis() == Axis::Y { Side::Left } else { dir.start() };
+        let start = styles.resolve(TextElem::dir).start();
 
         let inset = Sides::default().with(
             start,

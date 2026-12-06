@@ -410,7 +410,7 @@ A
 // into two bands that lie above each other; within a band, the columns still
 // run from right to left.
 #set page(width: 120pt, height: 120pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set columns(gutter: 6pt, axis: "inline")
 
 #outline(columns: 2, title: none)
@@ -428,7 +428,7 @@ A
 // In vertical writing mode, `set columns(axis: "block")` splits the entries
 // into two columns that lie next to each other, the first one on the right.
 #set page(width: 120pt, height: 120pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set columns(gutter: 6pt, axis: "block")
 
 #outline(columns: 2, title: none)
@@ -447,7 +447,7 @@ A
 // direction, just like a first-line indent does in horizontal writing mode. It
 // must not add any space before the entry's column.
 #set page(width: 120pt, height: 120pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt)
 #show heading: none
 #show outline.entry: it => it.indented(it.prefix(), {
@@ -532,7 +532,7 @@ A
 // In vertical writing mode, `entry-leading` spaces the entries along the
 // block axis, i.e. the columns advance by one line pitch per entry.
 #set page(width: 260pt, height: 200pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt)
 #show heading: none
 #show outline.entry: it => it.indented(it.prefix(), {

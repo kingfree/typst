@@ -2,7 +2,7 @@
 // Basic vertical text: Lines run from top to bottom and progress from right
 // to left. Glyphs are set upright with the font's vertical alternates.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt, justify: true, first-line-indent: 1em)
 吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。
 
@@ -10,15 +10,27 @@
 // Punctuation is set with vertical forms; consecutive punctuation and
 // line-final punctuation are compressed along the line.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt, justify: true)
 「そうか、」と彼は言った。「では、……。」
+
+--- vertical-punct-fallback-consecutive paged ---
+// Consecutive punctuation is compressed even if one of the marks has to be set
+// sideways because the font lacks a vertical form for it (`vert`). The result is
+// the same as in horizontal writing mode.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
+#context {
+  assert.eq(measure[田。」田].width, 35pt)
+  assert.eq(measure[田。「田].width, 35pt)
+  assert.eq(measure[田。田].width, 30pt)
+}
 
 --- vertical-sideways paged ---
 // Latin words and numbers of two or more characters are rotated sideways.
 // Single characters and fullwidth letters are set upright.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt, justify: true)
 ＡＢＣやPDF、TeX 2026年版。1月。
 
@@ -26,7 +38,7 @@
 // Page-level columns are stacked along the block axis: The first column is on
 // the right.
 #set page(width: 100pt, height: 100pt, margin: 10pt, columns: 2)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt, justify: true)
 吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。
 
@@ -34,7 +46,7 @@
 // The `columns` element stacks columns along the block axis: The first column
 // is on the right. A separator runs along the line direction.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt, justify: true)
 #columns(2, gutter: 4pt)[
   吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。
@@ -43,7 +55,7 @@
 --- vertical-columns-separator paged ---
 // A column separator runs along the line direction between the columns.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt, justify: true)
 #columns(2, gutter: 6pt, separator: line(stroke: 0.4pt))[
   吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。
@@ -54,7 +66,7 @@
 // right of the column and overlines on the left, mirroring their placement in
 // horizontal writing mode. Strikethroughs run through the column's axis.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt)
 #underline[漢字]と#overline[漢字]と#strike[漢字]
 
@@ -65,7 +77,7 @@
 // (positive) or the right (negative), which is what superscripts and
 // subscripts need in vertical writing mode.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt)
 漢字#super[2]と漢字#sub[2]
 
@@ -78,7 +90,7 @@ x#super[2]とx#sub[2]
 // clockwise. Here the `vert` feature is disabled, which removes the vertical
 // form of the prolonged sound mark.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb, features: (vert: 0))
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl", features: (vert: 0))
 #set par(leading: 5pt)
 「引用」（括弧）——……ー
 
@@ -87,14 +99,14 @@ x#super[2]とx#sub[2]
 // typography (CLReq 2.1.2), so they are not rotated even when the font does not
 // provide a vertical form for them. Only Japanese rotates them.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "zh", region: "TW", size: 10pt, dir: ttb, features: (vert: 0))
+#set text(font: "Noto Serif CJK JP", lang: "zh", region: "TW", size: 10pt, writing-mode: "vertical-rl", features: (vert: 0))
 #set par(leading: 5pt)
 甲：乙；丙。「丁」
 
 --- vertical-box paged ---
 // Inline boxes are rotated by 90° clockwise and centered on the column's axis.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt)
 前#box(fill: aqua, inset: 2pt)[箱]後
 
@@ -103,14 +115,14 @@ x#super[2]とx#sub[2]
 // forms, Latin words are sideways. Fullwidth punctuation keeps its natural
 // width (Korean has no CJK punctuation compression rules).
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK KR", lang: "ko", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK KR", lang: "ko", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt, justify: true)
 한국어 문장입니다. 「인용」과 (괄호), 1905년.
 
 --- vertical-korean-jamo paged ---
 // Conjoining jamo (NFD Hangul) are upright and composed by the shaper.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK KR", lang: "ko", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK KR", lang: "ko", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt)
 "\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}"
 
@@ -118,7 +130,7 @@ x#super[2]とx#sub[2]
 // A single Latin letter or digit at the end of a text element is upright, just
 // like one in the middle of a paragraph.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt)
 #text[a]字#text[1]月 a字
 
@@ -126,7 +138,7 @@ x#super[2]とx#sub[2]
 // Vietnamese: Latin words are rotated sideways as a whole, including
 // single-letter words.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: ("Libertinus Serif", "Noto Serif CJK JP"), lang: "vi", size: 10pt, dir: ttb)
+#set text(font: ("Libertinus Serif", "Noto Serif CJK JP"), lang: "vi", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt, justify: true)
 Tôi là người Việt Nam. Ý tưởng mới.
 
@@ -136,7 +148,7 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // punctuation may be set solid there. Here the second line ends with a full stop
 // and the last line with a comma.
 #set page(width: 100pt, height: 50pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt)
 あいうえお。かきくけこ、
 
@@ -145,7 +157,7 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // neither by the consecutive punctuation rules nor by justification, so every
 // character occupies exactly one cell of the character grid.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt, justify: true)
 #set text(punct-adjust: "solid")
 「そうか、」と彼は言った。「では、……。」
@@ -155,7 +167,7 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // squeezed. With the default `text.punct-adjust: auto`, the line breaker is
 // allowed to do that.
 #set page(width: 100pt, height: 95pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt, justify: true)
 一二三四五六七。八
 
@@ -166,7 +178,7 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // Compared to `vertical-punct-adjust-auto`, the full stop moves to the next
 // column and the first column is justified over six characters instead.
 #set page(width: 100pt, height: 95pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt, justify: true)
 #set text(punct-adjust: "grid")
 一二三四五六七。八
@@ -178,7 +190,7 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // `vertical-punct-adjust-solid`, the commas and the quotation marks are half
 // as wide, so the text needs fewer columns.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt, justify: true)
 #set text(punct-adjust: "half")
 「そうか、」と彼は言った。「では、……。」
@@ -188,16 +200,16 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // a cell, so all eight characters fit into the first column; with `solid` the
 // comma would push the last character into a second column.
 #set page(width: 100pt, height: 95pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt, justify: true)
 #set text(punct-adjust: "half")
 一二三四五六，八
 
 --- vertical-vertical-forms paged ---
-// The vertical forms of the brackets and the dashes (U+FE41..U+FE44, U+FE47,
-// U+FE48) are set like the characters they correspond to.
+// The vertical presentation forms (U+FE41..U+FE44, U+FE47, U+FE48) already are
+// vertical, so they are set upright (UCD `VerticalOrientation = U`).
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt)
 // Warning: 34-42 character `﹇` (U+FE47) is missing from the font family `Noto Serif CJK JP`
 // Hint: 34-42 the character will be rendered as a missing glyph
@@ -210,7 +222,7 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // one em is halved and its ink is moved into the remaining half of the cell,
 // so that it does not overlap the following character.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt)
 #set text(punct-adjust: "half")
 甲：乙。丙「丁」戊
@@ -220,7 +232,7 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // font size, so that the column pitch stays the same and the character grid is
 // not broken by a column of notes.
 #set page(width: 60pt, height: 40pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt)
 本文#text(size: 0.75em)[注釈]
 
@@ -229,7 +241,7 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // vertical writing mode, this produces two bands that lie above each other
 // (上下分栏). Within a band, the lines still progress from right to left.
 #set page(width: 120pt, height: 120pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 4pt)
 #columns(2, gutter: 8pt, axis: "inline")[
   一#linebreak()二#linebreak()三#linebreak()四#linebreak()五#linebreak()六#linebreak()七#linebreak()八#linebreak()九#linebreak()十#linebreak()甲#linebreak()乙#linebreak()丙#linebreak()丁#linebreak()
@@ -240,7 +252,7 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // vertical writing mode, this produces two columns that lie next to each
 // other, the first one on the right.
 #set page(width: 120pt, height: 120pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 4pt)
 #columns(2, gutter: 4pt, axis: "block")[
   吾輩は猫である。名前はまだ無い。どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。
@@ -250,7 +262,7 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // The separator between two bands runs along the block direction, so that it
 // separates the bands from each other.
 #set page(width: 120pt, height: 120pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 4pt)
 #columns(2, gutter: 8pt, axis: "inline", separator: line(stroke: 0.4pt))[
   一#linebreak()二#linebreak()三#linebreak()四#linebreak()五#linebreak()六#linebreak()七#linebreak()八#linebreak()九#linebreak()十#linebreak()甲#linebreak()乙#linebreak()丙#linebreak()丁#linebreak()
@@ -276,10 +288,72 @@ Tôi là người Việt Nam. Ý tưởng mới.
   A#linebreak()B#linebreak()C#linebreak()D#linebreak()E#linebreak()F#linebreak()G#linebreak()H#linebreak()I#linebreak()J
 ]
 
---- vertical-btt eval ---
-// Bottom-to-top text is not supported.
-// Error: 16-19 bottom-to-top text direction is not supported
-#set text(dir: btt)
+--- vertical-dir-vertical eval ---
+// Vertical text is selected with `writing-mode`, not `dir`.
+// Error: 16-19 vertical text is selected with `writing-mode`, not `dir`
+// Hint: 16-19 use `text(writing-mode: "vertical-rl")`
+#set text(dir: ttb)
+
+--- vertical-logical-props paged ---
+// The logical properties adapt to the writing mode: `inline-space` runs along
+// the line, `inline-size` is the size along the line and `block-size` the size
+// across it, and `move(di:, db:)` moves along the inline and block axes.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
+#context {
+  assert.eq(measure[甲#inline-space(1em)乙].width, 30pt)
+  assert.eq(measure(box(inline-size: 2em, block-size: 1em)[甲]).width, 20pt)
+  assert.eq(measure(box(inline-size: 2em, block-size: 1em)[甲]).height, 10pt)
+}
+#move(di: 1em, db: 0.5em)[丁]
+#align(block-start)[丙]
+
+--- vertical-writing-mode-mixed paged ---
+// The writing mode is inherited and can be switched per block.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt)
+横排の文。
+#block[
+  #set text(writing-mode: "vertical-rl")
+  縦組みの文。
+]
+
+--- vertical-writing-mode-mixed-2 paged ---
+// Horizontal content inside a vertical flow is laid out in page coordinates and
+// rotated back, so that it stands upright on the page.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
+縦組みの文。
+#block[
+  #set text(writing-mode: "horizontal-tb")
+  横排の文。
+]
+
+--- vertical-writing-mode-table paged ---
+// Elements with a native layout function (tables, grids, lists, ...) are laid
+// out in the coordinate system of their own writing mode: A horizontal table in
+// a vertical flow is transposed and rotated back, so that it stands upright on
+// the page and its inline extent is its height.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
+#context {
+  let t = measure({
+    set text(writing-mode: "horizontal-tb")
+    table(columns: 2, [甲], [乙])
+  })
+  assert(t.width < t.height)
+}
+#block[
+  #set text(writing-mode: "horizontal-tb")
+  #table(columns: 2, [甲], [乙], [丙], [丁])
+]
+
+--- vertical-page-logical-size paged ---
+// `page(inline-size:)` is the length of a line and `page(block-size:)` the
+// extent across the columns.
+#set page(inline-size: 80pt, block-size: 60pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
+甲乙丙
 
 --- vertical-inline-layout-mid paged ---
 // In vertical writing mode, a `layout()` element can be used inline: It does not
@@ -288,7 +362,7 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // 80pt long and three characters precede the element, so less than a full line
 // is left. A block-level `layout()` would receive the full 80pt.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt)
 甲乙丙#layout(size => {
   assert(size.width < 80pt)
@@ -300,7 +374,7 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // A `layout()` element at the start of a paragraph stays block-level and
 // receives the full width of the region.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt)
 #layout(size => {
   assert.eq(size.width, 80pt)
@@ -312,7 +386,7 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // Right after a line break, the whole line is available again. The element is
 // inline here, because it continues the paragraph that precedes it.
 #set page(width: 100pt, height: 100pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt)
 甲乙丙#linebreak()#layout(size => {
   assert.eq(size.width, 80pt)
@@ -323,7 +397,7 @@ Tôi là người Việt Nam. Ý tưởng mới.
 // A `layout()` element that stands on its own keeps its block-level semantics,
 // so it still works as a column separator.
 #set page(width: 120pt, height: 120pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 4pt)
 #columns(2, gutter: 8pt, axis: "inline", separator: layout(size => {
   assert(size.width > 0pt)

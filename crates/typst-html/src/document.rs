@@ -8,7 +8,6 @@ use typst_library::introspection::{
     Introspector, Locator, LocatorLink, QueryIntrospection,
 };
 use typst_library::math::EquationElem;
-use typst_library::layout::Axis;
 use typst_library::model::{DocumentInfo, FootnoteContainer, FootnoteMarker};
 use typst_library::routines::{Arenas, RealizationKind};
 use typst_library::text::TextElem;
@@ -160,7 +159,7 @@ fn html_document_common(
 
     // Vertical writing mode is not supported by HTML export. The frame-based
     // backends (PDF, PNG, SVG) handle it.
-    if styles.resolve(TextElem::dir).axis() == Axis::Y {
+    if styles.get(TextElem::writing_mode).is_vertical() {
         bail!(content.span(), "HTML export does not support vertical writing mode");
     }
 

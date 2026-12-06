@@ -82,6 +82,8 @@ pub fn define(global: &mut Scope) {
     global.define_elem::<PagebreakElem>();
     global.define_elem::<VElem>();
     global.define_elem::<HElem>();
+    global.define_func::<inline_space>();
+    global.define_func::<block_space>();
     global.define_elem::<BoxElem>();
     global.define_elem::<BlockElem>();
     global.define_elem::<StackElem>();

@@ -33,6 +33,16 @@ pub struct MoveElem {
     /// The vertical displacement of the content.
     pub dy: Rel<Length>,
 
+    /// The displacement along the inline axis. In vertical writing mode this
+    /// is the displacement along the line (down the page). Takes precedence
+    /// over `dx`.
+    pub di: Option<Rel<Length>>,
+
+    /// The displacement along the block axis. In vertical writing mode this
+    /// is the displacement from one column towards the next. Takes precedence
+    /// over `dy`.
+    pub db: Option<Rel<Length>>,
+
     /// The content to move.
     #[required]
     pub body: Content,

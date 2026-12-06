@@ -1,6 +1,6 @@
 use typst_utils::{Numeric, singleton};
 
-use crate::foundations::{Content, NativeElement, cast, elem};
+use crate::foundations::{Content, NativeElement, cast, elem, func};
 use crate::layout::{Abs, Em, Fr, Length, Ratio, Rel};
 
 /// Inserts horizontal spacing into a paragraph.
@@ -70,6 +70,43 @@ impl HElem {
     pub fn hole() -> &'static Content {
         singleton!(Content, HElem::new(Abs::zero().into()).with_weak(true).pack())
     }
+}
+
+/// Inserts spacing along the inline axis.
+///
+/// This is the logical counterpart of @h: In vertical writing mode, the
+/// spacing runs along the line (down the page) instead of to the right.
+///
+/// ```example
+/// #set text(writing-mode: "vertical-rl")
+/// 甲#inline-space(1em)乙
+/// ```
+#[func]
+pub fn inline_space(
+    /// How much spacing to insert.
+    amount: Spacing,
+    /// If `{true}`, the spacing collapses at the start or end of a line.
+    #[named]
+    #[default(false)]
+    weak: bool,
+) -> Content {
+    HElem::new(amount).with_weak(weak).pack()
+}
+
+/// Inserts spacing along the block axis.
+///
+/// This is the logical counterpart of @v: In vertical writing mode, the
+/// spacing separates columns instead of lines.
+#[func]
+pub fn block_space(
+    /// How much spacing to insert.
+    amount: Spacing,
+    /// If `{true}`, the spacing collapses at the start or end of a flow.
+    #[named]
+    #[default(false)]
+    weak: bool,
+) -> Content {
+    VElem::new(amount).with_weak(weak).pack()
 }
 
 /// Inserts vertical spacing into a flow of blocks.

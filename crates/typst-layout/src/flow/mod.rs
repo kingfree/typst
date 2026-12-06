@@ -21,8 +21,9 @@ use typst_library::introspection::{
     Introspector, Location, Locator, LocatorLink, SplitLocator, Tag,
 };
 use typst_library::layout::{
-    Abs, Angle, Axis, ColumnAxis, ColumnsElem, Dir, Em, Fragment, Frame, HAlignment,
-    PageElem, Region, Regions, Rel, Size, VAlignment,
+    Abs, Angle, Axes, Axis, ColumnAxis, ColumnsElem, Dir, Em, Fragment, Frame, FrameItem,
+    GroupItem, HAlignment, PageElem, Point, Ratio, Region, Regions, Rel, Size, Transform,
+    VAlignment,
 };
 use typst_library::model::{
     ArtifactKind, FootnoteElem, FootnoteEntry, FootnoteReset, LineNumberingScope, ParLine,
@@ -38,6 +39,107 @@ use self::collect::{
     Child, LineChild, MultiChild, MultiSpill, PlacedChild, SingleChild, collect,
 };
 use self::compose::compose;
+
+thread_local! {
+    /// Whether the regions handed to layout functions are in the transposed
+    /// coordinate system of vertical writing mode.
+    ///
+    /// [`layout_flow`] sets this to the writing mode of the flow it lays out
+    /// and restores the previous value afterwards. `None` means that there is
+    /// no surrounding flow, in which case [`layout_flow`] takes the coordinate
+    /// system from the surrounding styles.
+    static TRANSPOSED: std::cell::Cell<Option<bool>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Whether the regions handed to layout functions are currently transposed.
+pub(crate) fn is_transposed() -> Option<bool> {
+    TRANSPOSED.with(std::cell::Cell::get)
+}
+
+/// Sets whether the regions handed to layout functions are transposed.
+pub(crate) fn set_transposed(value: Option<bool>) {
+    TRANSPOSED.with(|cell| cell.set(value));
+}
+
+/// The coordinate system that content has to be laid out in.
+///
+/// Vertical writing mode lays out in a transposed coordinate system in which
+/// the inline axis runs along `x` and the block axis along `y`. Content whose
+/// writing mode differs from the surrounding layout's is laid out in its own
+/// coordinate system and rotated back afterwards.
+pub(crate) struct Coordinates {
+    /// Whether the content's own writing mode is vertical.
+    vertical: bool,
+    /// The marker of the surrounding layout.
+    outer: Option<bool>,
+    /// Whether the coordinate system differs from the surrounding one.
+    switched: bool,
+}
+
+impl Coordinates {
+    /// Determines the coordinate system for content in `vertical` writing
+    /// mode.
+    ///
+    /// `surrounding` is the writing mode of the surrounding styles, which is
+    /// used when there is no surrounding flow.
+    pub fn new(vertical: bool, surrounding: bool) -> Self {
+        let outer = is_transposed();
+        Self { vertical, outer, switched: outer.unwrap_or(surrounding) != vertical }
+    }
+
+    /// Determines the coordinate system for content with the given styles,
+    /// which is only switched within a surrounding flow.
+    pub fn of(styles: StyleChain) -> Self {
+        let vertical = styles.get(TextElem::writing_mode).is_vertical();
+        Self::new(vertical, vertical)
+    }
+
+    /// Whether the content has to be laid out in its own coordinate system.
+    pub fn switched(&self) -> bool {
+        self.switched
+    }
+
+    /// Marks the start of a layout in the content's own coordinate system.
+    pub fn enter(&self) {
+        set_transposed(Some(self.vertical));
+    }
+
+    /// Marks the end of a layout in the content's own coordinate system.
+    pub fn exit(&self) {
+        set_transposed(self.outer);
+    }
+
+    /// Transposes regions into the content's own coordinate system.
+    ///
+    /// Switched content gets a single region: The surrounding regions all
+    /// share their inline extent, which would become the block extent here.
+    pub fn regions<'a>(&self, regions: Regions<'a>) -> Regions<'a> {
+        if !self.switched {
+            return regions;
+        }
+        Regions {
+            size: Size::new(regions.size.y, regions.size.x),
+            expand: Axes::new(regions.expand.y, regions.expand.x),
+            full: regions.size.x,
+            backlog: &[],
+            last: None,
+        }
+    }
+
+    /// Rotates a frame back into the surrounding coordinate system: Vertical
+    /// content in a horizontal flow is rotated clockwise, horizontal content
+    /// in a vertical flow counter-clockwise.
+    pub fn frame(&self, frame: Frame) -> Frame {
+        if !self.switched {
+            frame
+        } else if self.vertical {
+            rotate_cw(frame)
+        } else {
+            rotate_ccw(frame)
+        }
+    }
+}
 
 /// Lays out content into a single region, producing a single frame.
 pub fn layout_frame(
@@ -113,6 +215,46 @@ pub fn layout_columns(
             axis: elem.axis.get(styles),
         },
     )
+}
+
+/// Rotates a frame by 90° clockwise, swapping its width and height.
+///
+/// This is what turns the transposed frame of a vertical flow into page
+/// coordinates: Lines run from top to bottom and progress from right to left.
+pub(crate) fn rotate_cw(frame: Frame) -> Frame {
+    let size = frame.size();
+    let mut output = Frame::hard(Size::new(size.y, size.x));
+    let mut group = GroupItem::new(frame);
+    group.transform = Transform {
+        sx: Ratio::zero(),
+        ky: Ratio::one(),
+        kx: Ratio::new(-1.0),
+        sy: Ratio::zero(),
+        tx: size.y,
+        ty: Abs::zero(),
+    };
+    output.push(Point::zero(), FrameItem::Group(group));
+    output
+}
+
+/// Rotates a frame by 90° counter-clockwise, swapping its width and height.
+///
+/// This turns horizontal content inside a vertical flow back into the
+/// transposed frame, where the page-level clockwise rotation undoes it.
+pub(crate) fn rotate_ccw(frame: Frame) -> Frame {
+    let size = frame.size();
+    let mut output = Frame::hard(Size::new(size.y, size.x));
+    let mut group = GroupItem::new(frame);
+    group.transform = Transform {
+        sx: Ratio::zero(),
+        ky: Ratio::new(-1.0),
+        kx: Ratio::one(),
+        sy: Ratio::zero(),
+        tx: Abs::zero(),
+        ty: size.x,
+    };
+    output.push(Point::zero(), FrameItem::Group(group));
+    output
 }
 
 /// The cached, internal implementation of [`layout_fragment`].
@@ -196,7 +338,60 @@ impl From<FragmentKind> for FlowMode {
 }
 
 /// Lays out realized content into regions, potentially with columns.
+///
+/// The flow is laid out in the coordinate system of its own writing mode: In
+/// vertical writing mode, the inline axis runs along `x` and the block axis
+/// along `y`. If the surrounding layout works in the other coordinate system
+/// (a vertical block in a horizontal flow or the other way around), the
+/// regions are transposed and the resulting frames rotated back.
 pub fn layout_flow<'a>(
+    engine: &mut Engine,
+    children: &[Pair<'a>],
+    locator: &mut SplitLocator<'a>,
+    shared: StyleChain<'a>,
+    regions: Regions,
+    column: ColumnOptions,
+    mode: FlowMode,
+) -> SourceResult<Fragment> {
+    // The writing mode of the flow's content.
+    let vertical = StyleChain::trunk_from_pairs(children)
+        .map(|trunk| trunk.get(TextElem::writing_mode).is_vertical())
+        .unwrap_or_else(|| shared.get(TextElem::writing_mode).is_vertical());
+
+    // The flow is laid out in the coordinate system of its own writing mode.
+    // Within a flow, the coordinate system of the surrounding layout is
+    // tracked by the thread-local marker. Outside of a flow, the writing mode
+    // of the surrounding styles is used, so that e.g. `measure` in a top-level
+    // `context` block (which is evaluated during document-level realization)
+    // measures in the coordinate system of the surrounding page.
+    let coords =
+        Coordinates::new(vertical, shared.get(TextElem::writing_mode).is_vertical());
+
+    coords.enter();
+    let result = layout_flow_impl(
+        engine,
+        children,
+        locator,
+        shared,
+        coords.regions(regions),
+        column,
+        mode,
+        vertical,
+    );
+    coords.exit();
+
+    let fragment = result?;
+    if !coords.switched() {
+        return Ok(fragment);
+    }
+
+    let frames =
+        fragment.into_frames().into_iter().map(|frame| coords.frame(frame)).collect();
+    Ok(Fragment::frames(frames))
+}
+
+/// The implementation of [`layout_flow`] in the flow's own coordinate system.
+fn layout_flow_impl<'a>(
     engine: &mut Engine,
     children: &[Pair<'a>],
     locator: &mut SplitLocator<'a>,
@@ -204,14 +399,10 @@ pub fn layout_flow<'a>(
     mut regions: Regions,
     column: ColumnOptions,
     mode: FlowMode,
+    vertical: bool,
 ) -> SourceResult<Fragment> {
-    // In vertical writing mode, the flow is laid out in a transposed coordinate system in which
-    // `x` runs along the line and `y` is the block axis. Columns are therefore stacked along `y`
-    // (see `Composer::page_contents_vertical`), which is what 段組み in vertical text needs: The
-    // first column ends up at the right of the page.
-
     // Prepare configuration that is shared across the whole flow.
-    let config = configuration(shared, regions, column, mode);
+    let config = configuration(shared, regions, column, mode, vertical);
 
     // Collect the elements into pre-processed children. These are much easier
     // to handle than the raw elements.
@@ -252,12 +443,12 @@ fn configuration<'x>(
     regions: Regions,
     column: ColumnOptions,
     mode: FlowMode,
+    vertical: bool,
 ) -> Config<'x> {
     Config {
         mode,
         shared,
         columns: {
-            let vertical = shared.resolve(TextElem::dir).axis() == Axis::Y;
             let mut count = column.count.get();
 
             // The axis along which the region is split into columns. In the transposed
@@ -288,7 +479,9 @@ fn configuration<'x>(
 
             let gutter = column.gutter.relative_to(base);
             let split = (axis - gutter * (count - 1) as f64) / count as f64;
-            let dir = shared.resolve(TextElem::dir);
+            // In vertical writing mode, the inline layout always runs left-to-right in
+            // the transposed frame (see `inline/mod.rs`).
+            let dir = if vertical { Dir::LTR } else { shared.resolve(TextElem::dir) };
             ColumnConfig {
                 count,
                 split_axis,
@@ -326,10 +519,11 @@ fn configuration<'x>(
         line_numbers: (mode == FlowMode::Root).then(|| LineNumberConfig {
             scope: shared.get(ParLine::numbering_scope),
             default_clearance: {
+                let (w, h) = PageElem::logical_size(shared);
                 let width = if shared.get(PageElem::flipped) {
-                    shared.resolve(PageElem::height)
+                    h.resolve(shared)
                 } else {
-                    shared.resolve(PageElem::width)
+                    w.resolve(shared)
                 };
 
                 // Clamp below is safe (min <= max): if the font size is
@@ -488,7 +682,7 @@ impl ColumnConfig {
     /// writing mode, the inline axis of the flow runs along the page's `y` axis, so the
     /// columns progress downwards on the page.
     fn x_forward(&self) -> bool {
-        matches!(self.dir, Dir::LTR | Dir::TTB)
+        matches!(self.dir, Dir::LTR)
     }
 }
 

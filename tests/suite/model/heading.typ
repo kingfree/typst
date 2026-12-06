@@ -220,7 +220,7 @@ Body text.
 --- heading-footnote-vertical paged ---
 // The same in vertical writing mode.
 #set page(width: 110pt, height: 130pt, margin: 10pt)
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #outline(title: none)
 #pagebreak()
 = 標題#footnote[註]

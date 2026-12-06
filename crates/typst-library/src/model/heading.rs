@@ -10,7 +10,7 @@ use crate::foundations::{
     Content, NativeElement, Packed, ShowSet, Smart, StyleChain, Styles, Synthesize, elem,
 };
 use crate::introspection::{Count, Counter, CounterUpdate};
-use crate::layout::{Axis, BlockElem, Em, Length};
+use crate::layout::{BlockElem, Em, Length};
 use crate::model::{Numbering, Outlinable, Refable, Supplement, suppress_footnotes};
 use crate::text::{FontWeight, LocalName, TextElem, TextSize};
 
@@ -318,7 +318,7 @@ impl ShowSet for Packed<HeadingElem> {
         // In vertical mode we keep the spacing at auto, so it follows the
         // paragraph spacing and the column advance stays exactly one line
         // pitch. Horizontal writing is unaffected.
-        if styles.resolve(TextElem::dir).axis() != Axis::Y {
+        if !styles.get(TextElem::writing_mode).is_vertical() {
             out.set(BlockElem::above, Smart::Custom(above.into()));
             out.set(BlockElem::below, Smart::Custom(below.into()));
         }

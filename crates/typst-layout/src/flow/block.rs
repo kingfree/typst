@@ -24,8 +24,8 @@ pub fn layout_single_block(
     region: Region,
 ) -> SourceResult<Frame> {
     // Fetch sizing properties.
-    let width = elem.width.get(styles);
-    let height = elem.height.get(styles);
+    let width = elem.inline_size.get(styles).unwrap_or(elem.width.get(styles));
+    let height = elem.block_size.get(styles).unwrap_or(elem.height.get(styles));
     let inset = elem.inset.resolve(styles).unwrap_or_default();
 
     // Build the pod regions.
@@ -54,7 +54,24 @@ pub fn layout_single_block(
         Some(BlockBody::MultiLayouter(callback)) => {
             let expand = (pod.expand | region.expand) & pod.size.map(Abs::is_finite);
             let pod = Region { expand, ..pod };
-            callback.call(engine, locator, styles, pod.into())?.into_frame()
+            // Flow-like layouters (grids, tables, lists, ...) lay out their
+            // content in the coordinate system of their own writing mode.
+            let coords = crate::flow::Coordinates::of(styles);
+            coords.enter();
+            let fragment =
+                callback.call(engine, locator, styles, coords.regions(pod.into()));
+            coords.exit();
+            let fragment = fragment?;
+            if coords.switched() {
+                let frames = fragment
+                    .into_frames()
+                    .into_iter()
+                    .map(|frame| coords.frame(frame))
+                    .collect();
+                Fragment::frames(frames).into_frame()
+            } else {
+                fragment.into_frame()
+            }
         }
     };
 
@@ -112,8 +129,8 @@ pub fn layout_multi_block(
     regions: Regions,
 ) -> SourceResult<Fragment> {
     // Fetch sizing properties.
-    let width = elem.width.get(styles);
-    let height = elem.height.get(styles);
+    let width = elem.inline_size.get(styles).unwrap_or(elem.width.get(styles));
+    let height = elem.block_size.get(styles).unwrap_or(elem.height.get(styles));
     let inset = elem.inset.resolve(styles).unwrap_or_default();
 
     // Allocate a small vector for backlogs.
@@ -184,7 +201,23 @@ pub fn layout_multi_block(
         Some(BlockBody::MultiLayouter(callback)) => {
             let expand = (pod.expand | regions.expand) & pod.size.map(Abs::is_finite);
             let pod = Regions { expand, ..pod };
-            callback.call(engine, locator, styles, pod)?
+            // Flow-like layouters (grids, tables, lists, ...) lay out their
+            // content in the coordinate system of their own writing mode.
+            let coords = crate::flow::Coordinates::of(styles);
+            coords.enter();
+            let fragment = callback.call(engine, locator, styles, coords.regions(pod));
+            coords.exit();
+            let fragment = fragment?;
+            if coords.switched() {
+                let frames = fragment
+                    .into_frames()
+                    .into_iter()
+                    .map(|frame| coords.frame(frame))
+                    .collect();
+                Fragment::frames(frames)
+            } else {
+                fragment
+            }
         }
     };
 

@@ -8,14 +8,14 @@ use crate::diag::{HintedStrResult, SourceResult, bail};
 use crate::engine::Engine;
 use crate::foundations::{
     Args, Array, Cast, CastInfo, Construct, Content, Dict, Fold, FromValue, IntoValue,
-    NativeElement, Reflect, Set, Smart, Value, cast, dict, elem,
+    NativeElement, Reflect, Set, Smart, StyleChain, Value, cast, dict, elem,
 };
 use crate::layout::{
     Abs, Alignment, FlushElem, HAlignment, Length, OuterVAlignment, Ratio, Rel, Sides,
     SpecificAlignment,
 };
 use crate::model::Numbering;
-use crate::text::LocalName;
+use crate::text::{LocalName, TextElem};
 use crate::visualize::Paint;
 
 /// Layouts its child onto one or multiple pages.
@@ -101,6 +101,18 @@ pub struct PageElem {
     #[default(Smart::Custom(Paper::A4.height().into()))]
     #[ghost]
     pub height: Smart<Length>,
+
+    /// The page's size along the inline axis: the width in horizontal writing
+    /// mode and the height (the length of a line) in vertical writing mode.
+    /// Takes precedence over `width` and `height`.
+    #[ghost]
+    pub inline_size: Option<Length>,
+
+    /// The page's size along the block axis: the height in horizontal writing
+    /// mode and the width in vertical writing mode. Takes precedence over
+    /// `width` and `height`.
+    #[ghost]
+    pub block_size: Option<Length>,
 
     /// Whether the page is flipped into landscape orientation.
     ///
@@ -505,6 +517,25 @@ pub struct PageElem {
     #[external]
     #[required]
     pub body: Content,
+}
+
+impl PageElem {
+    /// The page's physical width and height, with `inline-size` and
+    /// `block-size` mapped according to the writing mode.
+    pub fn logical_size(styles: StyleChain) -> (Smart<Length>, Smart<Length>) {
+        let vertical = styles.get(TextElem::writing_mode).is_vertical();
+        let (inline_size, block_size) =
+            (styles.get(Self::inline_size), styles.get(Self::block_size));
+        let (width, height) = if vertical {
+            (block_size, inline_size)
+        } else {
+            (inline_size, block_size)
+        };
+        (
+            width.map(Smart::Custom).unwrap_or(styles.get(Self::width)),
+            height.map(Smart::Custom).unwrap_or(styles.get(Self::height)),
+        )
+    }
 }
 
 impl Construct for PageElem {

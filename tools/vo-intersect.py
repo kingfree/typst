@@ -7,7 +7,9 @@ import re
 import sys
 import unicodedata
 
-path = sys.argv[1] if len(sys.argv) > 1 else r"C:\Users\mei\dsh\.research\vertical-typesetting\research\sinosphere\ucd\VerticalOrientation.txt"
+if len(sys.argv) < 2:
+    sys.exit("usage: python vo-intersect.py <VerticalOrientation.txt>")
+path = sys.argv[1]
 
 # Ranges transcribed from crates/typst-layout/src/inline/vertical.rs::is_upright.
 UPRIGHT = [

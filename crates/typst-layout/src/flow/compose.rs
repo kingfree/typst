@@ -226,30 +226,46 @@ impl<'a, 'b> Composer<'a, 'b, '_, '_> {
         locator: Locator,
         regions: Regions,
     ) -> Result<Frame, RelayoutStop<ParentScope>> {
-        // No point in create column regions, if there's just one!
-        if self.config.columns.count == 1 {
+        let count = self.config.columns.count;
+        let gutter = self.config.columns.gutter;
+
+        // No point in creating column regions, if there's just one!
+        if count == 1 {
             return self.column(locator, regions).map(|(frame, ..)| frame);
         }
 
-        // If the region is split along the block axis, the columns are stacked along it.
-        if self.config.columns.split_axis == Axis::Y {
-            return self.page_contents_block(locator, regions);
-        }
+        // The columns are stacked along the inline axis (`x`) or, if the region
+        // is split along the block axis, along `y`. In vertical writing mode,
+        // the latter makes the first column end up at the right of the page.
+        let along_y = self.config.columns.split_axis == Axis::Y;
+
+        // If the columns are stacked along the block axis, the region's extent
+        // along it is divided among them. Otherwise, each column spans the full
+        // block extent and the division happens along the inline axis, which is
+        // already reflected in `columns.width`.
+        let split = |extent: Abs| match along_y {
+            true => (extent - gutter * (count - 1) as f64) / count as f64,
+            false => extent,
+        };
 
         // Create a backlog for multi-column layout.
-        let column_height = regions.size.y;
-        let backlog: Vec<_> = std::iter::once(&column_height)
-            .chain(regions.backlog)
-            .flat_map(|&h| std::iter::repeat_n(h, self.config.columns.count))
+        let backlog: Vec<_> = std::iter::once(regions.size.y)
+            .chain(regions.backlog.iter().copied())
+            .flat_map(|extent| std::iter::repeat_n(split(extent), count))
             .skip(1)
             .collect();
 
         // Subregions for column layout.
+        let extent = match along_y {
+            true => self.config.columns.extent,
+            false => regions.size.y,
+        };
         let mut inner = Regions {
-            size: Size::new(self.config.columns.width, column_height),
+            size: Size::new(self.config.columns.width, extent),
             backlog: &backlog,
-            expand: Axes::new(true, regions.expand.y),
-            ..regions
+            expand: Axes::new(if along_y { regions.expand.x } else { true }, regions.expand.y),
+            full: if along_y { extent } else { regions.full },
+            last: if along_y { regions.last.map(split) } else { regions.last },
         };
 
         // The size of the merged frame hosting multiple columns.
@@ -262,157 +278,72 @@ impl<'a, 'b> Composer<'a, 'b, '_, '_> {
         let mut offset = Abs::zero();
         let mut locator = locator.split();
         let mut total_used_height = Abs::zero();
-        let mut last_column_separator_height = None;
+        let mut last_separator_extent = None;
 
         // Lay out the columns and stitch them together.
-        for i in 0..self.config.columns.count {
+        for i in 0..count {
             self.column = i;
-            let (frame, used_height, column_separator_height) =
+            let (frame, used_height, separator_height) =
                 self.column(locator.next(&()), inner)?;
             total_used_height += used_height;
 
-            if !regions.expand.y {
+            // The extent of the column along its separator: its length along
+            // the line if the columns are stacked along the block axis, and the
+            // separator height reported by the column otherwise.
+            let separator_extent =
+                if along_y { frame.width() } else { separator_height };
+
+            if !along_y && !regions.expand.y {
                 output.size_mut().y.set_max(frame.height());
             }
 
             // Column separator between this and the previous column.
             if let Some(separator) = &self.config.columns.separator
-                && let Some(last_separator_height) = last_column_separator_height
-                && !column_separator_height.min(last_separator_height).is_zero()
-            {
-                let mid = offset + 0.5 * self.config.columns.gutter;
-                let x = if self.config.columns.x_forward() {
-                    mid
-                } else {
-                    regions.size.x - mid
-                };
-                let height = column_separator_height.max(last_separator_height);
-                let frame = layout_column_separator(
-                    self.engine,
-                    separator,
-                    self.config,
-                    Size::new(self.config.columns.gutter, height),
-                )?;
-                output.prepend_frame(
-                    // Prepend so it's behind both adjacent columns.
-                    Point::with_x(x - 0.5 * frame.width()),
-                    frame,
-                );
-            }
-            last_column_separator_height = Some(column_separator_height);
-            if i > 0 {
-                offset += self.config.columns.gutter;
-            }
-
-            let width = frame.width();
-            let x = if self.config.columns.x_forward() {
-                offset
-            } else {
-                regions.size.x - offset - width
-            };
-            offset += width;
-
-            // During distribution, the baseline of the region is set to the
-            // baseline of the first frame - e.g., the first paragraph line.
-            // However, this does not propagate outwards unless we also update
-            // the baseline of the column that region is in.
-            if i == 0 && frame.has_baseline() {
-                output.set_baseline(frame.baseline());
-            }
-
-            output.push_frame(Point::with_x(x), frame);
-            inner.next();
-        }
-
-        // Column balancing with re-layout
-        if self.config.columns.balanced && self.work.done() {
-            let height = total_used_height / self.config.columns.count as f64;
-            if self.column_balancing_height.is_none_or(|h| h < height) {
-                self.column_balancing_height = Some(height);
-                return Err(RelayoutStop::Relayout(ParentScope));
-            }
-        }
-
-        Ok(output)
-    }
-
-    /// Lay out the inner contents of a container/page that is split along the block axis.
-    ///
-    /// The columns are regions of the flow that are stacked along `y`, the block axis. In
-    /// vertical writing mode, the first column ends up at the right of the page. Each column
-    /// spans the whole line length.
-    fn page_contents_block(
-        &mut self,
-        locator: Locator,
-        regions: Regions,
-    ) -> Result<Frame, RelayoutStop<ParentScope>> {
-        let count = self.config.columns.count;
-        let gutter = self.config.columns.gutter;
-
-        // Create a backlog for multi-column layout. Each region of the outer flow is split into
-        // `count` columns.
-        let split = |h: Abs| (h - gutter * (count - 1) as f64) / count as f64;
-        let backlog: Vec<_> = std::iter::once(regions.size.y)
-            .chain(regions.backlog.iter().copied())
-            .flat_map(|h| std::iter::repeat_n(split(h), count))
-            .skip(1)
-            .collect();
-
-        // Subregions for column layout.
-        let mut inner = Regions {
-            size: Size::new(self.config.columns.width, self.config.columns.extent),
-            backlog: &backlog,
-            expand: Axes::new(regions.expand.x, regions.expand.y),
-            full: self.config.columns.extent,
-            last: regions.last.map(split),
-        };
-
-        // The size of the merged frame hosting multiple columns.
-        let size = Size::new(
-            regions.size.x,
-            if regions.expand.y { regions.size.y } else { Abs::zero() },
-        );
-
-        let mut output = Frame::hard(size);
-        let mut offset = Abs::zero();
-        let mut locator = locator.split();
-        let mut total_used_height = Abs::zero();
-        let mut last_column_length = None;
-
-        // Lay out the columns and stitch them together.
-        for i in 0..count {
-            self.column = i;
-            let (frame, used_height, _) = self.column(locator.next(&()), inner)?;
-            total_used_height += used_height;
-
-            let length = frame.width();
-            let thickness = frame.height();
-
-            // Column separator between this and the previous column. In vertical writing mode,
-            // it runs along the line direction.
-            if let Some(separator) = &self.config.columns.separator
-                && let Some(last_length) = last_column_length
-                && !length.min(last_length).is_zero()
+                && let Some(last) = last_separator_extent
+                && !separator_extent.min(last).is_zero()
             {
                 let mid = offset + 0.5 * gutter;
-                let separator_length = length.max(last_length);
-                let separator = layout_column_separator(
-                    self.engine,
-                    separator,
-                    self.config,
-                    Size::new(separator_length, gutter),
-                )?;
-                output.prepend_frame(
-                    // Prepend so it's behind both adjacent columns.
-                    Point::new(Abs::zero(), mid - 0.5 * separator.height()),
-                    separator,
-                );
+                let extent = separator_extent.max(last);
+                let size = match along_y {
+                    true => Size::new(extent, gutter),
+                    false => Size::new(gutter, extent),
+                };
+                let separator =
+                    layout_column_separator(self.engine, separator, self.config, size)?;
+
+                // Prepend so it's behind both adjacent columns.
+                let pos = if along_y {
+                    Point::new(Abs::zero(), mid - 0.5 * separator.height())
+                } else {
+                    let x = if self.config.columns.x_forward() {
+                        mid
+                    } else {
+                        regions.size.x - mid
+                    };
+                    Point::with_x(x - 0.5 * separator.width())
+                };
+                output.prepend_frame(pos, separator);
             }
-            last_column_length = Some(length);
+            last_separator_extent = Some(separator_extent);
             if i > 0 {
                 offset += gutter;
             }
 
+            let pos = if along_y {
+                let pos = Point::with_y(offset);
+                offset += frame.height();
+                pos
+            } else {
+                let width = frame.width();
+                let x = if self.config.columns.x_forward() {
+                    offset
+                } else {
+                    regions.size.x - offset - width
+                };
+                offset += width;
+                Point::with_x(x)
+            };
+
             // During distribution, the baseline of the region is set to the
             // baseline of the first frame - e.g., the first paragraph line.
             // However, this does not propagate outwards unless we also update
@@ -421,12 +352,11 @@ impl<'a, 'b> Composer<'a, 'b, '_, '_> {
                 output.set_baseline(frame.baseline());
             }
 
-            output.push_frame(Point::with_y(offset), frame);
-            offset += thickness;
+            output.push_frame(pos, frame);
             inner.next();
         }
 
-        if !regions.expand.y {
+        if along_y && !regions.expand.y {
             output.size_mut().y = offset;
         }
 

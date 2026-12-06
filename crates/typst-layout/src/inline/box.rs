@@ -21,8 +21,8 @@ pub fn layout_box(
     region: Size,
 ) -> SourceResult<Frame> {
     // Fetch sizing properties.
-    let width = elem.width.get(styles);
-    let height = elem.height.get(styles);
+    let width = elem.inline_size.get(styles).unwrap_or(elem.width.get(styles));
+    let height = elem.block_size.get(styles).unwrap_or(elem.height.get(styles));
     let inset = elem.inset.resolve(styles).unwrap_or_default();
 
     // Build the pod region.

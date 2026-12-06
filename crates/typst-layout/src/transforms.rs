@@ -20,7 +20,10 @@ pub fn layout_move(
     region: Region,
 ) -> SourceResult<Frame> {
     let mut frame = crate::layout_frame(engine, &elem.body, locator, styles, region)?;
-    let delta = Axes::new(elem.dx.resolve(styles), elem.dy.resolve(styles));
+    let delta = Axes::new(
+        elem.di.get(styles).unwrap_or(elem.dx.get(styles)).resolve(styles),
+        elem.db.get(styles).unwrap_or(elem.dy.get(styles)).resolve(styles),
+    );
     let delta = delta.zip_map(region.size, Rel::relative_to);
     frame.translate_visual(delta.to_point());
     Ok(frame)

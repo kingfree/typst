@@ -24,7 +24,7 @@ use typst_library::foundations::{
 };
 use typst_library::introspection::{LocationKey, SplitLocator, Tag, TagElem, TagFlags};
 use typst_library::layout::{
-    AlignElem, Axis, BlockBody, BlockElem, BoxElem, HElem, InlineElem, PageElem,
+    AlignElem, BlockBody, BlockElem, BoxElem, HElem, InlineElem, PageElem,
     PagebreakElem, VElem,
 };
 use typst_library::math::{EquationElem, Mathy};
@@ -1047,7 +1047,7 @@ static MATH_RULES: &[&GroupingRule] = &[&CITES, &LIST, &ENUM, &TERMS];
 
 /// Whether the given styles put us into vertical writing mode.
 fn is_vertical(styles: StyleChain) -> bool {
-    styles.resolve(TextElem::dir).axis() == Axis::Y
+    styles.get(TextElem::writing_mode).is_vertical()
 }
 
 /// Whether the content is a block that was produced by a `layout()` element.

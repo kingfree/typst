@@ -423,6 +423,10 @@ fn prelude(global: &mut Scope) {
     global.define("top", Alignment::TOP);
     global.define("horizon", Alignment::HORIZON);
     global.define("bottom", Alignment::BOTTOM);
+    global.define("block-start", Alignment::BLOCK_START);
+    global.define("block-end", Alignment::BLOCK_END);
+    global.define("inline-start", Alignment::INLINE_START);
+    global.define("inline-end", Alignment::INLINE_END);
 
     // If available, add some items to the global prelude.
     global.prelude_path(["format", "html"]);

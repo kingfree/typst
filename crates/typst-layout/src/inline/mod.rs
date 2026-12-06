@@ -17,12 +17,12 @@ pub use self::box_::layout_box;
 pub use self::shaping::{SharedShapingContext, create_shape_plan, get_font_and_covers};
 
 use comemo::{Track, Tracked, TrackedMut};
-use typst_library::diag::SourceResult;
+use typst_library::diag::{SourceResult, warning};
 use typst_library::engine::{Engine, Route, Sink, Traced};
 use typst_library::foundations::{Context, Packed, Smart, StyleChain, Value, dict};
 use typst_library::introspection::{Introspector, Locator, LocatorLink, SplitLocator};
 use typst_library::layout::{
-    Abs, AlignElem, Axes, Axis, Dir, FixedAlignment, Fragment, Frame, HideElem, Point,
+    Abs, AlignElem, Axes, Dir, FixedAlignment, Fragment, Frame, HideElem, Point,
     Region, Size,
 };
 use typst_library::model::{
@@ -191,23 +191,44 @@ fn layout_inline_impl<'a>(
         // too much.
         const MAX_ITERATIONS: usize = 8;
         let mut hints = vec![Abs::zero(); deferred];
+        let mut lines;
         let mut i = 0;
         loop {
-            let lines = linebreak(engine, &p, width);
+            lines = linebreak(engine, &p, width);
             let new_hints = deferred_hints(&lines, width, &hints);
-            if new_hints == hints || i >= MAX_ITERATIONS {
-                break lines;
+            if new_hints == hints {
+                break;
             }
 
-            hints = new_hints;
+            if i >= MAX_ITERATIONS {
+                // The items keep the frames of the previous iteration, which
+                // do not match their final positions.
+                if let Some((_, Item::Deferred(d))) = p.items.iter().find(|(_, item)| {
+                    matches!(item, Item::Deferred(d) if new_hints[d.index] != hints[d.index])
+                }) {
+                    engine.sink.warn(warning!(
+                        d.elem.span(),
+                        "inline layout did not stabilize within {} iterations",
+                        MAX_ITERATIONS;
+                        hint: "the items are laid out with the width of the previous iteration";
+                    ));
+                }
+                break;
+            }
+
+            // Only the items whose hint changed have to be laid out again.
             for (_, item) in p.items.iter_mut() {
                 if let Item::Deferred(d) = item {
-                    let frame = layout_deferred(engine, d, hints[d.index], region)?;
-                    d.frame = frame;
+                    let hint = new_hints[d.index];
+                    if hint != hints[d.index] {
+                        d.frame = layout_deferred(engine, d, hint, region)?;
+                    }
                 }
             }
+            hints = new_hints;
             i += 1;
         }
+        lines
     };
 
     // Turn the selected lines into frames.
@@ -287,12 +308,11 @@ fn configuration(
 ) -> Config {
     let justify = base.justify;
     let font_size = shared.resolve(TextElem::size);
-    let dir = shared.resolve(TextElem::dir);
-    let vertical = dir.axis() == Axis::Y;
+    let vertical = shared.get(TextElem::writing_mode).is_vertical();
     // In vertical writing mode, the inline layout runs in a transposed
     // coordinate system in which `x` runs along the line. The dominant
     // direction for BiDi purposes is always left-to-right.
-    let dir = if vertical { Dir::LTR } else { dir };
+    let dir = if vertical { Dir::LTR } else { shared.resolve(TextElem::dir) };
     let link = shared.get_cloned(LinkElem::current);
     let hidden = shared.get(HideElem::hidden);
 

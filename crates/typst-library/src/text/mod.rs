@@ -48,7 +48,7 @@ use crate::foundations::{
     NoneValue, Packed, PlainText, Regex, Repr, Resolve, Scope, Set, Smart, Str,
     StyleChain, cast, dict, elem,
 };
-use crate::layout::{Abs, Dir, Em, Length, Ratio, Rel};
+use crate::layout::{Abs, Axis, Dir, Em, Length, Ratio, Rel};
 use crate::math::{EquationElem, MathSize};
 use crate::visualize::{Color, Paint, RelativeTo, Stroke};
 
@@ -519,10 +519,9 @@ pub struct TextElem {
     /// - `{auto}`: Automatically infer the direction from the `lang` property.
     /// - `{ltr}`: Layout text from left to right.
     /// - `{rtl}`: Layout text from right to left.
-    /// - `{ttb}`: Vertical writing mode. Lines run from top to bottom and
-    ///   progress from right to left. Glyphs are set upright using the font's
-    ///   vertical alternates (`vert`); Latin words and numbers of two or more
-    ///   characters are rotated sideways by 90°.
+    ///
+    /// This is the direction within a line. Whether lines run horizontally or
+    /// vertically is selected with @text.writing-mode[writing mode].
     ///
     /// When writing in right-to-left scripts like Arabic or Hebrew, you should
     /// set the @text.lang[text language] or direction. While individual runs of
@@ -545,6 +544,25 @@ pub struct TextElem {
     /// ```
     #[ghost]
     pub dir: TextDir,
+
+    /// The writing mode of the text. Possible values are:
+    ///
+    /// - `{"horizontal-tb"}`: Lines run horizontally and stack from top to
+    ///   bottom. This is the default.
+    /// - `{"vertical-rl"}`: Lines run from top to bottom and progress from
+    ///   right to left. Glyphs are set upright using the font's vertical
+    ///   alternates (`vert`); Latin words and numbers of two or more
+    ///   characters are rotated sideways by 90°.
+    ///
+    /// The writing mode is inherited, so a block can switch between
+    /// horizontal and vertical text.
+    ///
+    /// ```example
+    /// #set text(writing-mode: "vertical-rl")
+    /// 縦組みの例。
+    /// ```
+    #[ghost]
+    pub writing_mode: WritingMode,
 
     /// How fullwidth CJK punctuation may be compressed.
     ///
@@ -1332,6 +1350,40 @@ cast! {
     },
 }
 
+/// The writing mode of text.
+#[derive(Debug, Default, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum WritingMode {
+    /// Horizontal lines that stack from top to bottom.
+    #[default]
+    HorizontalTb,
+    /// Vertical lines (top to bottom) that progress from right to left.
+    VerticalRl,
+    /// Vertical lines (top to bottom) that progress from left to right.
+    VerticalLr,
+}
+
+impl WritingMode {
+    /// Whether lines run from top to bottom.
+    pub const fn is_vertical(self) -> bool {
+        matches!(self, Self::VerticalRl | Self::VerticalLr)
+    }
+}
+
+cast! {
+    WritingMode,
+    self => match self {
+        Self::HorizontalTb => "horizontal-tb".into_value(),
+        Self::VerticalRl => "vertical-rl".into_value(),
+        Self::VerticalLr => "vertical-lr".into_value(),
+    },
+    v: Str => match v.as_str() {
+        "horizontal-tb" => Self::HorizontalTb,
+        "vertical-rl" => Self::VerticalRl,
+        "vertical-lr" => bail!("`vertical-lr` is not supported yet"),
+        _ => bail!("writing mode must be \"horizontal-tb\" or \"vertical-rl\""),
+    },
+}
+
 /// The direction of text and inline objects in their line.
 #[derive(Debug, Default, Copy, Clone, Eq, PartialEq, Hash)]
 pub struct TextDir(pub Smart<Dir>);
@@ -1340,10 +1392,11 @@ cast! {
     TextDir,
     self => self.0.into_value(),
     v: Smart<Dir> => {
-        // Vertical writing mode (`ttb`) is supported by the layout engine:
-        // Lines run top-to-bottom and progress from right to left.
-        if v.is_custom_and(|dir| dir == Dir::BTT) {
-            bail!("bottom-to-top text direction is not supported");
+        if v.is_custom_and(|dir| dir.axis() == Axis::Y) {
+            bail!(
+                "vertical text is selected with `writing-mode`, not `dir`";
+                hint: "use `text(writing-mode: \"vertical-rl\")`";
+            );
         }
         Self(v)
     },

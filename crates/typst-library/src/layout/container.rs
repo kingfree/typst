@@ -48,8 +48,18 @@ pub struct BoxElem {
     /// ```
     pub width: Sizing,
 
+    /// The size of the box along the inline axis. This is the same as `width`:
+    /// in vertical writing mode, the width of a box is its length along the
+    /// line.
+    pub inline_size: Option<Sizing>,
+
     /// The height of the box.
     pub height: Smart<Rel<Length>>,
+
+    /// The size of the box along the block axis. This is the same as `height`:
+    /// in vertical writing mode, the height of a box is its thickness across
+    /// the line.
+    pub block_size: Option<Smart<Rel<Length>>>,
 
     /// The vertical position of the box's baseline. This is used to align the
     /// box with the text surrounding it in a paragraph, as the baseline is
@@ -268,6 +278,11 @@ pub struct BlockElem {
     /// ```
     pub width: Smart<Rel<Length>>,
 
+    /// The size of the block along the inline axis. This is the same as
+    /// `width`: in vertical writing mode, the width of a block is its length
+    /// along the line.
+    pub inline_size: Option<Smart<Rel<Length>>>,
+
     /// The block's height. When the height is larger than the remaining space
     /// on a page and @block.breakable[`breakable`] is `{true}`, the block will
     /// continue on the next page with the remaining height.
@@ -282,6 +297,11 @@ pub struct BlockElem {
     /// )
     /// ```
     pub height: Sizing,
+
+    /// The size of the block along the block axis. This is the same as
+    /// `height`: in vertical writing mode, the height of a block is its
+    /// thickness across the line.
+    pub block_size: Option<Sizing>,
 
     /// Whether the block can be broken and continue on the next page.
     ///

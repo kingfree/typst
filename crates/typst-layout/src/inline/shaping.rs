@@ -7,11 +7,11 @@ use az::SaturatingAs;
 use comemo::Tracked;
 use rustybuzz::{BufferFlags, Feature, ShapePlan, UnicodeBuffer};
 use ttf_parser::gsub::SubstitutionSubtable;
-use ttf_parser::{GlyphId, Tag};
+use ttf_parser::Tag;
 use typst_library::World;
 use typst_library::engine::Engine;
 use typst_library::foundations::{Regex, Smart, StyleChain};
-use typst_library::layout::{Abs, Axis, Dir, Em, Frame, FrameItem, Point, Rel, Size};
+use typst_library::layout::{Abs, Dir, Em, Frame, FrameItem, Point, Rel, Size};
 use typst_library::model::{JustificationLimits, ParElem};
 use typst_library::text::{
     FontFamily, FontInstance, FontVariant, FontVariations, Glyph, Lang, PunctAdjust,
@@ -526,7 +526,7 @@ impl<'a> ShapedText<'a> {
     /// page) and `y` is the cross axis (positive towards the left of the
     /// page). Only when the frame is built is the result rotated into place.
     pub fn is_vertical(&self) -> bool {
-        self.styles.resolve(TextElem::dir).axis() == Axis::Y
+        self.styles.get(TextElem::writing_mode).is_vertical()
     }
 
     /// Measure the top and bottom extent of this text.
@@ -646,6 +646,19 @@ impl<'a> ShapedText<'a> {
     /// Derive an empty text run with the same properties as this one.
     pub fn empty(&self) -> Self {
         Self { text: "", glyphs: Glyphs::from_slice(&[]), ..*self }
+    }
+
+    /// A sub-run that owns the glyphs `glyphs`, spanning the text range
+    /// `start..end` of the whole inline layout.
+    ///
+    /// This splits a run without shaping its parts again.
+    pub(super) fn sub_glyphs(&self, glyphs: Range, start: usize, end: usize) -> Self {
+        Self {
+            base: start,
+            text: &self.text[start - self.base..end - self.base],
+            glyphs: Glyphs::from_vec(self.glyphs.all()[glyphs].to_vec()),
+            ..*self
+        }
     }
 
     /// Creates shaped text containing a hyphen.
@@ -804,7 +817,7 @@ pub fn shape_range<'a>(
     let script = styles.get(TextElem::script);
     let lang = styles.get(TextElem::lang);
     let region = styles.get(TextElem::region);
-    let vertical = styles.resolve(TextElem::dir).axis() == Axis::Y;
+    let vertical = styles.get(TextElem::writing_mode).is_vertical();
     let punct_style = cjk_punct_style(lang, region);
     let mut process = |range: Range, level: BidiLevel, sideways: bool| {
         // BiDi reordering is not supported within vertical text. Runs are
@@ -827,55 +840,53 @@ pub fn shape_range<'a>(
         // the characters sideways instead: The page-level rotation then turns
         // them by 90° clockwise, which is exactly what vertical text needs.
         if vertical && !sideways {
+            // The glyph index ranges that have to be rotated, with the upright
+            // ones in between.
+            let glyphs = shaped.glyphs.all();
             let mut segments = vec![];
-            let mut cursor = range.start;
-            let mut fallback: Option<usize> = None;
-            for glyph in shaped.glyphs.iter() {
+            let mut start = 0;
+            let mut rotated = false;
+            for (i, glyph) in glyphs.iter().enumerate() {
                 let needs = vertical::needs_rotation_fallback(
                     &glyph.font,
                     glyph.glyph_id,
                     glyph.c,
                     punct_style,
                 );
-                match (fallback, needs) {
-                    (None, true) => {
-                        let start = glyph.range.start.max(cursor);
-                        if cursor < start {
-                            segments.push((cursor, start, false));
-                        }
-                        fallback = Some(start);
+                if needs != rotated {
+                    if i > start {
+                        segments.push((start, i, rotated));
                     }
-                    (Some(start), false) => {
-                        let end = glyph.range.start.max(start);
-                        segments.push((start, end, true));
-                        cursor = end;
-                        fallback = None;
-                    }
-                    _ => {}
+                    start = i;
+                    rotated = needs;
                 }
             }
-            if let Some(start) = fallback {
-                segments.push((start, range.end, true));
-                cursor = range.end;
-            }
-            if cursor < range.end {
-                segments.push((cursor, range.end, false));
+            if start < glyphs.len() {
+                segments.push((start, glyphs.len(), rotated));
             }
 
-            // Only re-shape if there is something to rotate.
-            if segments.iter().any(|&(_, _, side)| side) {
-                for (start, end, side) in segments {
-                    let shaped = shape(
-                        engine,
-                        start,
-                        &text[start..end],
-                        styles,
-                        dir,
-                        lang,
-                        region,
-                        side,
-                    );
-                    items.push((start..end, Item::Text(shaped)));
+            // Only split the run if there is something to rotate. The upright
+            // segments keep the glyphs of the first shaping; only the rotated
+            // ones are shaped again.
+            if segments.iter().any(|&(_, _, rotated)| rotated) {
+                for (i, j, rotated) in segments {
+                    let start = glyphs[i].range.start;
+                    let end = glyphs.get(j).map_or(range.end, |g| g.range.start);
+                    let item = if rotated {
+                        shape(
+                            engine,
+                            start,
+                            &text[start..end],
+                            styles,
+                            dir,
+                            lang,
+                            region,
+                            true,
+                        )
+                    } else {
+                        shaped.sub_glyphs(i..j, start, end)
+                    };
+                    items.push((start..end, Item::Text(item)));
                 }
                 return;
             }
@@ -974,6 +985,7 @@ fn shape<'a>(
         fallback: styles.get(TextElem::fallback),
         dir,
         sideways,
+        punct_style: cjk_punct_style(lang, region),
         shift_settings,
     };
 
@@ -982,7 +994,7 @@ fn shape<'a>(
     }
 
     apply_spacing(&mut ctx);
-    calculate_adjustability(&mut ctx, lang, region);
+    calculate_adjustability(&mut ctx);
     apply_tracking(&mut ctx);
 
     #[cfg(debug_assertions)]
@@ -1017,6 +1029,8 @@ struct ShapingContext<'a> {
     dir: Dir,
     /// Whether the text is rotated sideways within vertical writing mode.
     sideways: bool,
+    /// The CJK punctuation style of the text's language and region.
+    punct_style: CjkPunctStyle,
     shift_settings: Option<ShiftSettings>,
 }
 
@@ -1158,7 +1172,7 @@ fn shape_segment<'a>(
         buffer.set_script(script);
     }
     // Whether the glyphs are set upright in vertical writing mode.
-    let upright = ctx.styles.resolve(TextElem::dir).axis() == Axis::Y
+    let upright = ctx.styles.get(TextElem::writing_mode).is_vertical()
         && !ctx.sideways;
 
     buffer.set_direction(if upright {
@@ -1285,11 +1299,9 @@ fn shape_segment<'a>(
             // additionally centers the marks, which overrides the font's
             // corner-positioned `vert` glyph.
             if upright {
-                let style = cjk_punct_style(
-                    ctx.styles.get_cloned(TextElem::lang),
-                    ctx.styles.get_cloned(TextElem::region),
-                );
-                if let Some(position) = vertical::vertical_punct_position(c, style) {
+                if let Some(position) =
+                    vertical::vertical_punct_position(c, ctx.punct_style)
+                {
                     // Whether the font substituted a vertical glyph. If the
                     // glyph id is still the one of the character itself, no
                     // substitution took place.
@@ -1469,7 +1481,7 @@ pub fn create_shape_plan(
 
 /// Shape the text with tofus from the given font.
 fn shape_tofus(ctx: &mut ShapingContext, base: usize, text: &str, font: &FontInstance) {
-    let upright = ctx.styles.resolve(TextElem::dir).axis() == Axis::Y
+    let upright = ctx.styles.get(TextElem::writing_mode).is_vertical()
         && !ctx.sideways;
     let add_glyph = |(cluster, c): (usize, char)| {
         let start = base + cluster;
@@ -1625,17 +1637,16 @@ fn ink_extent(glyph: &ShapedGlyph) -> Option<(Em, Em)> {
     }
 
     let font = &glyph.font;
-    let ttf = font.ttf();
-    let bbox = ttf.glyph_bounding_box(GlyphId(glyph.glyph_id))?;
+    let (_, y_min, _, y_max) = vertical::glyph_ink(font, glyph.glyph_id)?;
 
     // The glyph is set upright in vertical writing mode, so it advances along
     // the line, which is the font's `y` axis (inverted, since the font's `y`
     // axis points up).
-    Some((-font.to_em(bbox.y_max), -font.to_em(bbox.y_min)))
+    Some((-font.to_em(y_max), -font.to_em(y_min)))
 }
 
-fn calculate_adjustability(ctx: &mut ShapingContext, lang: Lang, region: Option<Region>) {
-    let style = cjk_punct_style(lang, region);
+fn calculate_adjustability(ctx: &mut ShapingContext) {
+    let style = ctx.punct_style;
     let limits = ctx.styles.get(ParElem::justification_limits);
 
     let mut glyphs = ctx.glyphs.iter_mut().peekable();
@@ -1675,7 +1686,7 @@ fn calculate_adjustability(ctx: &mut ShapingContext, lang: Lang, region: Option<
     if matches!(punct_adjust, PunctAdjust::Half) {
         // Whether the glyphs are set upright in vertical writing mode. In that
         // case, the advance runs along the line, which is the font's `y` axis.
-        let upright = ctx.styles.resolve(TextElem::dir).axis() == Axis::Y
+        let upright = ctx.styles.get(TextElem::writing_mode).is_vertical()
             && !ctx.sideways;
 
         for glyph in ctx.glyphs.iter_mut() {

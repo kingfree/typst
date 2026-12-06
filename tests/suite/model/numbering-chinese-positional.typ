@@ -55,7 +55,7 @@
 
 --- numbering-chinese-positional-vertical paged ---
 #set page(numbering: "〇")
-#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
 #context test(counter(page).display(), "一")
 #context test(counter(page).display("〇"), "一")
 = 竖排第一頁

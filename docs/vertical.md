@@ -4,7 +4,7 @@
 行自上而下、列自右向左，字形正立并使用字体的竖排字形（OpenType `vert`）。
 
 ```typst
-#set text(dir: ttb)   // 竖排；ttb 之外的竖向方向（btt）会报错
+#set text(writing-mode: "vertical-rl")   // 竖排；`dir` 只管行内方向（ltr / rtl）
 ```
 
 ## 1. 语义
@@ -23,6 +23,8 @@
 | 行内装饰 | `underline` 在列的**右**侧、`overline` 在列的**左**侧、`strike` 穿过列轴；按行的 em 盒定位，可跨列断开；`evade` 不生效（线连续） |
 | 基线位移 | `#super` / `#sub`、`text(baseline:)` 对正立字也生效：正位移往页面左，负位移往页面右 |
 | 竖排字形回退 | 字体缺 `vert` 时，UCD `VerticalOrientation = R`/`Tr` 的字符（括号、破折号、省略号、长音符等）自动旋转 90°；全角冒号 / 分号只在日文（JIS）下才旋转，中文与韩文保持直立居中 |
+| 逻辑属性 | `inline-space()` / `block-space()`、`block` / `box` / `page` 的 `inline-size` / `block-size`、`move(di:, db:)`、对齐 `block-start` / `block-end` / `inline-start` / `inline-end` 都按书写模式解释（见 §8） |
+| 横竖混排 | 块级内容可以用 `text(writing-mode:)` 切换书写模式：与周围不同的片段在各自的坐标系里排版，再旋转回来（竖排嵌横排逆时针转 90°，横排嵌竖排顺时针转 90°）；行内不能切换，需要用 `box` / `block` 包起来。带原生 `layout` 的元素（表格 / 网格 / 列表 / 段組み / 块级公式 / `layout()`）同样转置，行内的形状 / 图片 / 变换不转置（`width` 沿行，要「页面上正立」由宏包用 `rotate` 抵消）。流外调用（顶层 `context` 块里的 `measure`，在文档级 realize 时求值）按周围样式的书写模式推断坐标系 |
 | HTML 导出 | 竖排下直接报错（PDF / PNG / SVG 正常） |
 
 用户态的縦中横、ルビ、书籍模板见宏包
@@ -50,17 +52,18 @@ v = 块的推进方向      →   −X（向左）
 
 | 文件 | 改动 |
 |---|---|
-| `crates/typst-library/src/text/mod.rs` | `TextDir` 放开 `ttb`（`btt` 报错） |
+| `crates/typst-library/src/text/mod.rs` | 新增 `writing-mode`（`horizontal-tb` / `vertical-rl`）；`dir` 只保留 `ltr` / `rtl`，竖向值报错并提示改用 `writing-mode` |
 | `crates/typst-layout/src/inline/vertical.rs`（新） | 朝向判定、竖排度量、竖排成帧、装饰线、基线位移、竖排字形回退判定 |
 | `crates/typst-layout/src/inline/shaping.rs` | `ShapedText` 加 `sideways` 字段与 `is_vertical()`；按朝向切分 run；自上而下整形；缺 `vert` 时把需要旋转的字符改判为侧排 |
 | `crates/typst-layout/src/inline/deco.rs` | 新增 `decorate_vertical`：按行的 em 盒画装饰线（underline 右 / overline 左 / strike 穿轴） |
 | `crates/typst-layout/src/inline/mod.rs` | `Config.vertical` |
 | `crates/typst-layout/src/inline/line.rs` | 行内盒在竖排下居中于列轴；行首不再把竖排原点偏移当作 CJK–拉丁间距 |
-| `crates/typst-layout/src/flow/mod.rs` | `Config.vertical`；`ColumnConfig` 增加 `extent`（竖排下段沿 block 轴切分） |
-| `crates/typst-layout/src/flow/compose.rs` | 新增 `page_contents_vertical`：竖排的段組み（段沿 block 轴堆叠 + 段间分隔线） |
-| `crates/typst-layout/src/pages/run.rs` | 区域转置 + `rotate_cw`；页眉页脚强制横排；页级分栏 `layout_vertical_columns` |
+| `crates/typst-layout/src/flow/mod.rs` | `Config.vertical`；`ColumnConfig` 增加 `extent`（竖排下段沿 block 轴切分）；横竖混排：线程局部标记 + `Coordinates`（转置区域、排完旋转回来） |
+| `crates/typst-layout/src/flow/block.rs` | 带原生 `layout` 的块（`MultiLayouter`）按自身书写模式转置；`SingleLayouter`（形状 / 图片 / 变换）留在周围坐标系 |
+| `crates/typst-layout/src/flow/compose.rs` | `page_contents` 按分栏轴统一处理：竖排的段組み（段沿 block 轴堆叠 + 段间分隔线） |
+| `crates/typst-layout/src/pages/run.rs` | 区域转置 + `rotate_cw`；页眉页脚强制横排并在**页面坐标系**里排版；页级分栏与 `columns()` 走同一套 block 轴分栏（支持 `balanced` / `separator`） |
 | `crates/typst-html/src/document.rs` | 竖排下拒绝 HTML 导出 |
-| `tests/suite/layout/inline/vertical.typ`（新） | 15 个竖排测试 |
+| `tests/suite/layout/inline/vertical.typ`（新） | 21 个竖排测试 |
 | `tests/src/run.rs` | 测试框架：Windows 无符号链接权限时退化为复制（与竖排无关，可单独上游） |
 | `tools/vo-intersect.py` | 由 UCD `VerticalOrientation.txt` 生成 `is_rotated_upright` 的字符表 |
 
@@ -71,6 +74,8 @@ v = 块的推进方向      →   −X（向左）
   0.88em 原点」。
 - `shape_range` 在竖排下额外按「朝向」切分 run（正立 / 侧排），侧排 run 仍按
   横向整形，保证拉丁词内的字距正确。
+- 缺 `vert` 需要侧排时，正立段复用首次整形的字形（`ShapedText::sub_glyphs`），
+  只有侧排段重新整形；相邻标点的挤压上下文因此不再在回退边界处丢失。
 - 标点挤压沿用 typst 的 CLReq 规则（连续约物、行首行末约物），不做 JIS 专属处理。
 
 ## 4. 限制
@@ -82,6 +87,9 @@ v = 块的推进方向      →   −X（向左）
   `width` 是行内方向（沿行），`height` 是 block 方向（列厚）。
 - 标点位置已由内核校正（见 §7），不再依赖字体的 `vert` 字形。
 - 縦中横、ルビ、割注不在内核里，由宏包用 `rotate` / `stack` / `box` 组合实现。
+- 行内 `layout(size => …)` 只在竖排下可用；横排下块级 `layout()` 仍不能出现在段落里。
+- `vertical-lr`（蒙古文等列自左向右的书写模式）尚未实现，`writing-mode: "vertical-lr"` 会报错。
+- 书写模式与周围不同的片段只拿到**单个区域**（周围各区域共用行内方向的长度，转置后无法表达），因此不能跨区域断行。
 
 ## 7. 竖排标点：位置与宽度策略
 
@@ -110,6 +118,7 @@ v = 块的推进方向      →   −X（向左）
 | `auto`（默认） | 标点参与两端对齐与断行压缩，并遵守连续约物、行首行末规则（CLReq / JLReq） |
 | `grid` | 对齐与断行时标点**保持整格**（严格字格）；连续约物挤压与行首行末规则仍然生效 |
 | `solid` | 标点一律整格，不做任何挤压 |
+| `half` | 读号与成对标点（`，、；：「」『』《》〈〉（）【】〔〕〖〗“”‘’`）占半格、墨迹在格首；句末标点（`。？！．`）保持整格且墨迹在格首；不再被两端对齐或连续约物规则压缩（中华书局式点校本） |
 
 实现：字形上新增 `grid_locked` 标记；断行（`linebreak.rs` 的估算）与两端对齐
 （`line.rs` / `shaping.rs` / `vertical.rs`）改用 `just_shrinkability()` /
@@ -118,6 +127,24 @@ v = 块的推进方向      →   −X（向左）
 
 横排路径同样可用该参数；不设置时行为与上游完全一致。
 
+## 8. 逻辑属性
+
+RFC #5908 主张逻辑 API 先行。本分支提供第一批：
+
+| 逻辑属性 | 等价于 | 竖排下的含义 |
+|---|---|---|
+| `inline-space(amount, weak:)` | `h()` | 沿行方向（页面纵向）的间距 |
+| `block-space(amount, weak:)` | `v()` | 列与列之间的间距 |
+| `block(inline-size:)` / `box(inline-size:)` | `width` | 沿行方向的长度 |
+| `block(block-size:)` / `box(block-size:)` | `height` | 跨行方向的厚度 |
+| `page(inline-size:)` | 竖排下是 `height`，横排下是 `width` | 一行的长度 |
+| `page(block-size:)` | 竖排下是 `width`，横排下是 `height` | 版心在列方向上的宽度 |
+| `move(di:, db:)` | `dx` / `dy` | 沿行 / 跨行方向的位移 |
+| `block-start` / `block-end` | `top` / `bottom` | 首列 / 末列 |
+| `inline-start` / `inline-end` | `start` / `end` | 行首 / 行尾 |
+
+`block` / `box` 的 `width` / `height` 在转置坐标系里本来就已经是逻辑的（`width` 沿行、`height` 跨行），逻辑名只是把它们显式写出来；`page` 的尺寸是物理的，所以 `inline-size` / `block-size` 会按书写模式互换。
+
 ## 5. 测试
 
 ```bash
@@ -125,10 +152,10 @@ cargo test --release -p typst-tests --test tests -- -p tests/suite/layout/inline
 cargo test --release -p typst-tests --test tests -- --no-report     # 全量回归
 ```
 
-上游 3909 项集成测试在开启竖排补丁后全部通过（横排路径零行为变化）；
-竖排测试现有 15 项（基础、标点、侧排、页级分栏、`columns()`、`columns()` 分隔线、
-行内盒、装饰线、基线位移、竖排字形回退、韩文、NFD 韩文、单字符、越南语、`btt` 报错），
-全量 3913 项通过。
+全量 3961 项集成测试通过（横排路径零行为变化）；竖排测试 21 项（基础、标点、
+跨回退边界的连续标点、侧排、页级分栏、`columns()`、`columns()` 分隔线、行内盒、
+装饰线、基线位移、竖排字形回退、竖排 Presentation Form、韩文、NFD 韩文、单字符、
+越南语、`dir` 竖向报错、逻辑属性、横竖混排两个方向、表格转置、页面逻辑尺寸）。
 
 ## 6. 与上游同步
 
