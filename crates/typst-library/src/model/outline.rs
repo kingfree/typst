@@ -17,8 +17,8 @@ use crate::introspection::{
     QueryIntrospection,
 };
 use crate::layout::{
-    Abs, Axes, Axis, BlockBody, BlockElem, BoxElem, ColumnAxis, Dir, Em, Fr, HElem, Length,
-    Region, Rel, RepeatElem, Side, Sides,
+    Abs, Axes, Axis, BlockBody, BlockElem, BoxElem, Dir, Em, Fr, HElem, Length, Region, Rel,
+    RepeatElem, Side, Sides,
 };
 use crate::model::{HeadingElem, NumberingPattern, ParElem, PdfMarkerTag, Refable};
 use crate::text::{LocalName, SpaceElem, TextElem};
@@ -250,6 +250,13 @@ pub struct OutlineElem {
     /// `{1}` (the default), the entries are laid out as usual, without any
     /// column container in between.
     ///
+    /// For more than one column, the entries are wrapped in a @columns
+    /// element, so everything else about the columns is configured through
+    /// that element: `{set columns(axis: …, gutter: …, separator: …,
+    /// balanced: …)}`. In vertical writing mode, `axis: "inline"` produces
+    /// bands that lie above each other (上下分栏) and `axis: "block"`
+    /// produces columns that lie next to each other (左右分栏).
+    ///
     /// ```example
     /// #set heading(numbering: "1.")
     /// #outline(columns: 2, title: none)
@@ -262,24 +269,24 @@ pub struct OutlineElem {
     #[default(1)]
     pub columns: usize,
 
-    /// The axis along which the entries are split into `columns` columns.
+    /// The leading between the outline's entries.
     ///
-    /// This has the same meaning as the @columns.axis[`axis` parameter] of
-    /// the `columns` function:
+    /// - `{auto}`: The entries are spaced like the lines of a paragraph, i.e.
+    ///   with the current @par.leading[paragraph leading].
+    /// - @length[Length]: The entries are spaced with exactly this leading.
+    ///   This is useful when every entry should take up exactly one line pitch,
+    ///   e.g. so that the entries land on the grid of a typeset page.
     ///
-    /// - `{auto}`: The entries are split along the inline axis in horizontal
-    ///   writing mode and along the block axis in vertical writing mode.
-    /// - `{block}`: The entries are always split along the block axis. In
-    ///   vertical writing mode, this produces columns that lie next to each
-    ///   other (左右分栏).
-    /// - `{inline}`: The entries are always split along the inline axis. In
-    ///   vertical writing mode, this produces bands that lie above each other
-    ///   (上下分栏).
+    /// ```example
+    /// #set heading(numbering: "1.")
+    /// #outline(title: none, entry-leading: 1.5em)
     ///
-    /// The gutter between the columns can be adjusted with a
-    /// `{set columns(gutter: …)}` rule.
-    #[default(ColumnAxis::Auto)]
-    pub columns_axis: ColumnAxis,
+    /// = Introduction
+    /// = Methods
+    /// = Results
+    /// ```
+    #[default(Smart::Auto)]
+    pub entry_leading: Smart<Length>,
 }
 
 #[scope]
@@ -423,7 +430,11 @@ impl ShowSet for Packed<OutlineElem> {
         out.set(HeadingElem::outlined, false);
         out.set(HeadingElem::numbering, None);
         out.set(ParElem::justify, false);
-        out.set(BlockElem::above, Smart::Custom(styles.get(ParElem::leading).into()));
+        let leading = match self.entry_leading.get(styles) {
+            Smart::Auto => styles.get(ParElem::leading),
+            Smart::Custom(leading) => leading,
+        };
+        out.set(BlockElem::above, Smart::Custom(leading.into()));
         // Makes the outline itself available to its entries. Should be
         // superseded by a proper ancestry mechanism in the future.
         out.set(OutlineEntry::parent, Some(self.clone()));

@@ -1487,6 +1487,8 @@ efca5f5597fbb9488cc4a73631be95f0 outline-columns-one
 9deeab0afd7655c3a2b71e94e62f3e6b outline-entry
 8f478b1c890bbc9f687d765015739bee outline-entry-complex
 9b9c0691bbde33d8a7bd802255da01dd outline-entry-inner
+2c2c111ca5cfcd3619220ed8ed57ee9e outline-entry-leading-horizontal
+bea7c2d3707ade2fe040b21398558781 outline-entry-leading-vertical
 afc47a66ecde82627ac8135089cdaf63 outline-first-line-indent
 e839f162b57dd8002fb57267067ffa56 outline-heading-start-of-page
 0a349971ee6d77bacb0eb4eab30e8523 outline-indent-auto

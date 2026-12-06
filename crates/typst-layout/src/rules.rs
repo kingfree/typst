@@ -443,12 +443,13 @@ const OUTLINE_RULE: ShowFn<OutlineElem> = |elem, engine, styles| {
 
     // The title always spans all columns, so only the entries go into the
     // column container. With a single column, nothing is wrapped at all, so
-    // that the layout is bit-for-bit the same as before.
+    // that the layout is bit-for-bit the same as before. Everything else about
+    // the columns (axis, gutter, separator, balanced) is left to `set columns`,
+    // so that the container behaves exactly like a `columns` element.
     let count = elem.columns.get(styles);
     if count > 1 {
         body = ColumnsElem::new(body)
             .with_count(NonZeroUsize::new(count).unwrap())
-            .with_axis(elem.columns_axis.get(styles))
             .pack()
             .spanned(elem.span());
     }

@@ -1493,6 +1493,8 @@ f7e4ee1a0df7e6dd57c6a84a37ccd737 outline-bookmark
 42240a017870688cf5b897411da6e28a outline-entry
 249fdd29e2c9d2f5d17ce6a573b480c8 outline-entry-complex
 93428a2fcbad7b9257bce98e2f5554d2 outline-entry-inner
+665251951faeb0aafe37307a0ad17df2 outline-entry-leading-horizontal
+9acced8f61275fa6c9321ed1e5057b32 outline-entry-leading-vertical
 158a2d8ea55854b1b5e8aeb5ac283850 outline-first-line-indent
 411ec7e8ea825ae10b48628ab7e63f1d outline-heading-start-of-page
 bff298e80b0e3a5e57547a9c77975b6a outline-indent-auto

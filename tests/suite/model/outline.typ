@@ -406,14 +406,14 @@ A
 == Gamma one
 
 --- outline-columns-vertical-inline paged ---
-// In vertical writing mode, `columns-axis: "inline"` splits the entries into
-// two bands that lie above each other; within a band, the columns still run
-// from right to left.
+// In vertical writing mode, `set columns(axis: "inline")` splits the entries
+// into two bands that lie above each other; within a band, the columns still
+// run from right to left.
 #set page(width: 120pt, height: 120pt, margin: 10pt)
 #set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
-#set columns(gutter: 6pt)
+#set columns(gutter: 6pt, axis: "inline")
 
-#outline(columns: 2, columns-axis: "inline", title: none)
+#outline(columns: 2, title: none)
 
 #show heading: none
 = 巻一
@@ -425,13 +425,13 @@ A
 == 篇四
 
 --- outline-columns-vertical-block paged ---
-// In vertical writing mode, `columns-axis: "block"` splits the entries into
-// two columns that lie next to each other, the first one on the right.
+// In vertical writing mode, `set columns(axis: "block")` splits the entries
+// into two columns that lie next to each other, the first one on the right.
 #set page(width: 120pt, height: 120pt, margin: 10pt)
 #set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
-#set columns(gutter: 6pt)
+#set columns(gutter: 6pt, axis: "block")
 
-#outline(columns: 2, columns-axis: "block", title: none)
+#outline(columns: 2, title: none)
 
 #show heading: none
 = 巻一
@@ -495,4 +495,66 @@ A
   test(b.x - a.x, 10pt)
   test(c.x - a.x, 0pt)
   test(b.y - a.y, (c.y - a.y) / 2)
+}
+
+--- outline-entry-leading-horizontal paged ---
+// `entry-leading` sets the leading between the entries. With `auto`, the
+// entries are spaced with the paragraph leading.
+#set page(width: 200pt, height: 300pt, margin: 10pt)
+#set text(size: 10pt)
+#set par(leading: 5pt)
+#show heading: none
+#show outline.entry: it => it.indented(it.prefix(), {
+  [#metadata(it.level) <e>]
+  it.body()
+})
+
+#outline(title: none)
+#outline(title: none, entry-leading: 25pt)
+
+= A
+= B
+= C
+
+#context {
+  let plain = query(<e>).slice(0, 3).map(m => m.location().position())
+  let custom = query(<e>).slice(3, 6).map(m => m.location().position())
+  let plain-pitch = plain.at(1).y - plain.at(0).y
+  let custom-pitch = custom.at(1).y - custom.at(0).y
+  // Both outlines advance by a constant pitch per entry.
+  test(calc.abs(plain.at(2).y - plain.at(1).y - plain-pitch) < 0.01pt, true)
+  test(calc.abs(custom.at(2).y - custom.at(1).y - custom-pitch) < 0.01pt, true)
+  // The explicit leading is 20pt larger than the paragraph leading.
+  test(calc.abs(custom-pitch - plain-pitch - 20pt) < 0.01pt, true)
+}
+
+--- outline-entry-leading-vertical paged ---
+// In vertical writing mode, `entry-leading` spaces the entries along the
+// block axis, i.e. the columns advance by one line pitch per entry.
+#set page(width: 260pt, height: 200pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, dir: ttb)
+#set par(leading: 5pt)
+#show heading: none
+#show outline.entry: it => it.indented(it.prefix(), {
+  [#metadata(it.level) <e>]
+  it.body()
+})
+
+#outline(title: none)
+#outline(title: none, entry-leading: 25pt)
+
+= 巻一
+= 巻二
+= 巻三
+
+#context {
+  let plain = query(<e>).slice(0, 3).map(m => m.location().position())
+  let custom = query(<e>).slice(3, 6).map(m => m.location().position())
+  let plain-pitch = plain.at(0).x - plain.at(1).x
+  let custom-pitch = custom.at(0).x - custom.at(1).x
+  // Both outlines advance by a constant pitch per entry.
+  test(calc.abs(plain.at(1).x - plain.at(2).x - plain-pitch) < 0.01pt, true)
+  test(calc.abs(custom.at(1).x - custom.at(2).x - custom-pitch) < 0.01pt, true)
+  // The explicit leading is 20pt larger than the paragraph leading.
+  test(calc.abs(custom-pitch - plain-pitch - 20pt) < 0.01pt, true)
 }
