@@ -159,6 +159,10 @@ pub fn line<'a>(
 
     collect_items(&mut items, engine, p, range, &trim);
 
+    // Deal with the boundary between a base character and its super- or
+    // subscript in Korean vertical text (klreq 7.1.4 / 7.2.2).
+    adjust_korean_script_boundaries(p, &mut items);
+
     // Add a hyphen at the line start, if a previous dash should be repeated.
     if let Some(pred) = pred
         && pred.dash == Some(Dash::Hard)
@@ -339,6 +343,49 @@ fn collect_range<'a>(
         }
 
         items.push(item, idx);
+    }
+}
+
+/// Whether the item is Korean text.
+fn is_korean_item(item: &ItemEntry) -> bool {
+    item.text()
+        .is_some_and(|text| text.styles.get(TextElem::lang) == Lang::KOREAN)
+}
+
+/// Whether the item is a super- or subscript.
+fn is_script_item(item: &ItemEntry) -> bool {
+    item.text()
+        .is_some_and(|text| text.styles.get(TextElem::shift_settings).is_some())
+}
+
+/// klreq 7.1.4 / 7.2.2: The inter-character width between a base character and
+/// its super- or subscript is not widened in Korean vertical text, so that the
+/// two stay grouped as one word. The runs on both sides of the boundary are
+/// separate items, which is why this cannot be done while shaping.
+fn adjust_korean_script_boundaries(p: &Preparation, items: &mut Items) {
+    if !p.config.vertical {
+        return;
+    }
+
+    for i in 1..items.0.len() {
+        let (before, after) = items.0.split_at_mut(i);
+        let (before, after) = (&mut before[i - 1].1, &mut after[0].1);
+        if !(is_script_item(before) || is_script_item(after)) {
+            continue;
+        }
+        if !(is_korean_item(before) || is_korean_item(after)) {
+            continue;
+        }
+
+        // Justification widens the gap after a glyph (and, through the
+        // adjustability, before the next one).
+        if let Some(glyph) = before.text_mut().and_then(|t| t.glyphs.to_mut().last_mut()) {
+            glyph.is_justifiable = false;
+            glyph.adjustability.stretchability.1 = Em::zero();
+        }
+        if let Some(glyph) = after.text_mut().and_then(|t| t.glyphs.to_mut().first_mut()) {
+            glyph.adjustability.stretchability.0 = Em::zero();
+        }
     }
 }
 

@@ -199,7 +199,7 @@ pub fn collect<'a>(
 ) -> SourceResult<CollectedData<'a>> {
     let mut collector = Collector::new(2 + children.len());
     let mut quoter = SmartQuoter::new();
-    let mut deferred = 0usize;
+    let mut deferred = 0_usize;
 
     if !config.first_line_indent.is_zero() {
         collector.push_item(Item::Indent(config.first_line_indent));

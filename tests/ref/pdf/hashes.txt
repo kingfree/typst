@@ -2044,6 +2044,7 @@ cb7e4a4a335341206632d7d9e58f9655 vertical-basic
 d1d335142669af525f159c0055898550 vertical-columns-inline-separator
 f3d224726fc21f732c0466739c624c0d vertical-columns-separator
 1797d87fde7d46b044eb5058091066ff vertical-combine-upright
+5cc6deabbb7d8ffa7ac2e912804c645b vertical-combined-decoration
 668b243de9fee7a317de3e2151b39bd6 vertical-decoration
 9d3a9db4fd630009f18ab6f9683d7300 vertical-inline-layout-block
 5868e4a893981fea1a7cff1e4f61631f vertical-inline-layout-line-start
@@ -2057,6 +2058,7 @@ ddfacb932730c8e2b36034f094c66207 vertical-korean-jamo
 590ac0b8ac68f0f035731b923346ac6d vertical-korean-keep-all
 ee96fb740b6f62299fb24987f58bb073 vertical-korean-linebreak
 f08f3a75a39f8e9a050af81ca2708887 vertical-korean-punct-box
+a4f84805b536c67f288f2c0b1a37fb4a vertical-korean-script
 832c7559244634ba7a894cfbe43fd0fc vertical-korean-substitution
 f60f181a96aa649aa6f4e1ae31cac8f1 vertical-line-thickness
 2627366aae52c17e2c68d84bda42fc2d vertical-logical-props
@@ -2074,6 +2076,7 @@ e491b90453376a12eb71cfd019ed5fc8 vertical-punct-adjust-half-fit
 6409c73eb1436d749cb003ce76d6ee71 vertical-punct-adjust-solid
 c41f50f6fca764185ed8eafab522fa37 vertical-punct-fallback-consecutive
 e36e7ce2d2ad2cd0c4625b5444ada44c vertical-punctuation
+b602c91aa6fc1f93816251a8ee5e980f vertical-rtl
 a4519c77f619d5973ea250495e110a19 vertical-shift
 3503e0f2adae676aaf7dfd95ee656304 vertical-sideways
 693c70e72d96b97bd1ef230d5310a9d9 vertical-single-char

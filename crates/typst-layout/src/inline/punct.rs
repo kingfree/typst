@@ -4,7 +4,7 @@
 //! Chinese and Japanese typography trim the half of the em box that is free of
 //! ink at the start and end of a line and between consecutive marks. The
 //! spacing is modeled as a table of three values per position, like the
-//! 文字組版 settings of InDesign: the minimum, desired and maximum advance of
+//! `文字組版` settings of `InDesign`: the minimum, desired and maximum advance of
 //! a mark at the start of a line, in the middle of a line and at its end.
 
 use typst_library::layout::Em;
@@ -90,23 +90,15 @@ impl Class {
     }
 }
 
-/// The spacing of a mark in the middle of a line: It may be compressed to half
-/// an em box (CLReq 3.1.6, JLReq 3.1), but it is never stretched.
-pub fn mid_spacing(width: Em, adjust: PunctAdjust) -> Spacing {
-    if matches!(adjust, PunctAdjust::Solid) {
-        return Spacing::rigid(width);
-    }
-    Spacing { min: width / 2.0, desired: width, max: width }
-}
-
-/// The spacing of a mark at the start or end of a line, if it differs from its
-/// mid-line spacing.
+/// The spacing of a mark at its position in the line.
 ///
-/// The half of the em box that is free of ink is trimmed away at the boundary
-/// the mark sits on: an opening bracket at the start of a line and a closing
-/// bracket or a 句読点 at its end. `width` is the mark's current advance and
-/// `free` how much of the free half is still left (the consecutive-punctuation
-/// rules may already have consumed some of it).
+/// In the middle of a line, a mark may be compressed to half an em box (`CLReq`
+/// 3.1.6, `JLReq` 3.1), but it is never stretched. At the start and end of a
+/// line, the half of the em box that is free of ink is trimmed away: an opening
+/// bracket at the start of a line and a closing bracket or a 句読点 at its end.
+/// `width` is the mark's current advance and `free` how much of the free half
+/// is still left (the consecutive-punctuation rules may already have consumed
+/// some of it).
 ///
 /// With `Kinsoku::PushIn` the mark may also be squeezed completely, which is
 /// what pulls a character that may not start or end a line onto the line
@@ -114,7 +106,8 @@ pub fn mid_spacing(width: Em, adjust: PunctAdjust) -> Spacing {
 /// character is moved to the next line (追出し).
 ///
 /// `solid` and `half` fix the mark's width while it is shaped, so they do not
-/// adjust it here.
+/// adjust it at the line boundaries; `solid` also keeps the full box in the
+/// middle of a line.
 pub fn spacing(
     class: Class,
     position: Position,
@@ -123,12 +116,15 @@ pub fn spacing(
     adjust: PunctAdjust,
     kinsoku: Kinsoku,
 ) -> Option<Spacing> {
-    if matches!(adjust, PunctAdjust::Solid | PunctAdjust::Half) {
-        return None;
-    }
-
     match (class, position) {
-        (Class::Right, Position::Start) | (Class::Left, Position::End) => {
+        (_, Position::Mid) => Some(match adjust {
+            PunctAdjust::Solid => Spacing::rigid(width),
+            _ => Spacing { min: width / 2.0, desired: width, max: width },
+        }),
+
+        (Class::Right, Position::Start) | (Class::Left, Position::End)
+            if !matches!(adjust, PunctAdjust::Solid | PunctAdjust::Half) =>
+        {
             let desired = width - free;
             Some(Spacing {
                 min: match kinsoku {
@@ -139,11 +135,17 @@ pub fn spacing(
                 max: desired,
             })
         }
+
         // A mark that may not occur at this boundary (句読点 cannot start a
-        // line, an opening bracket cannot end one) keeps its mid-line spacing,
-        // as does every mark in the middle of a line.
+        // line, an opening bracket cannot end one) keeps its mid-line spacing.
         _ => None,
     }
+}
+
+/// The spacing of a mark in the middle of a line.
+pub fn mid_spacing(class: Class, width: Em, adjust: PunctAdjust) -> Spacing {
+    spacing(class, Position::Mid, width, Em::zero(), adjust, Kinsoku::PushOut)
+        .unwrap_or_else(|| Spacing::rigid(width))
 }
 
 #[cfg(test)]
@@ -152,13 +154,13 @@ mod tests {
 
     #[test]
     fn test_mid_spacing() {
-        let s = mid_spacing(Em::one(), PunctAdjust::Auto);
+        let s = mid_spacing(Class::Left, Em::one(), PunctAdjust::Auto);
         assert_eq!(s.min, Em::new(0.5));
         assert_eq!(s.desired, Em::one());
         assert_eq!(s.max, Em::one());
 
         // `solid` never compresses.
-        let s = mid_spacing(Em::one(), PunctAdjust::Solid);
+        let s = mid_spacing(Class::Left, Em::one(), PunctAdjust::Solid);
         assert_eq!(s.min, Em::one());
     }
 

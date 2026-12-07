@@ -342,7 +342,7 @@ impl ShapedGlyph {
         } else if let Some(class) = self.punct_class(style) {
             // Fullwidth punctuation follows the spacing table: In the middle of
             // a line it may be compressed to half an em box.
-            punct::mid_spacing(width, adjust).adjustability(class.side())
+            punct::mid_spacing(class, width, adjust).adjustability(class.side())
         } else if stretchable {
             Adjustability {
                 stretchability: (
@@ -679,8 +679,6 @@ impl<'a> ShapedText<'a> {
                 text,
                 self.styles,
                 self.dir,
-                self.lang,
-                self.region,
                 self.sideways,
                 self.combined,
             )
@@ -867,17 +865,21 @@ pub fn shape_range<'a>(
     let mut process = |range: Range, level: BidiLevel, orientation: Orientation| {
         let sideways = orientation == Orientation::Sideways;
         let combined = orientation == Orientation::Combined;
-        // BiDi reordering is not supported within vertical text. Runs are
-        // always laid out from top to bottom in logical order.
-        let dir = if vertical || level.is_ltr() { Dir::LTR } else { Dir::RTL };
+        // Upright runs in vertical writing mode are laid out from top to
+        // bottom in logical order. Sideways runs are typeset as if in a
+        // horizontal layout (CSS `text-orientation: mixed`), so they keep
+        // their bidi direction.
+        let dir = if (vertical && !sideways && !combined) || level.is_ltr() {
+            Dir::LTR
+        } else {
+            Dir::RTL
+        };
         let shaped = shape(
             engine,
             range.start,
             &text[range.clone()],
             styles,
             dir,
-            lang,
-            region,
             sideways,
             combined,
         );
@@ -927,8 +929,6 @@ pub fn shape_range<'a>(
                             &text[start..end],
                             styles,
                             dir,
-                            lang,
-                            region,
                             true,
                             false,
                         )
@@ -1027,13 +1027,13 @@ fn shape<'a>(
     text: &'a str,
     styles: StyleChain<'a>,
     dir: Dir,
-    lang: Lang,
-    region: Option<Region>,
     sideways: bool,
     combined: bool,
 ) -> ShapedText<'a> {
     let size = styles.resolve(TextElem::size);
     let shift_settings = styles.get(TextElem::shift_settings);
+    let lang = styles.get(TextElem::lang);
+    let region = styles.get(TextElem::region);
     let mut ctx = ShapingContext {
         world: engine.world,
         size,
@@ -1390,37 +1390,36 @@ fn shape_segment<'a>(
             // a vertical glyph, we move the ink ourselves. Taiwanese style
             // additionally centers the marks, which overrides the font's
             // corner-positioned `vert` glyph.
-            if upright {
-                if let Some(position) =
+            if upright
+                && let Some(position) =
                     vertical::vertical_punct_position(c, ctx.punct_style)
-                {
-                    // Whether the font substituted a vertical glyph. If the
-                    // glyph id is still the one of the character itself, no
-                    // substitution took place.
-                    let substituted = !font
-                        .ttf()
-                        .glyph_index(c)
-                        .is_some_and(|id| id.0 == info.glyph_id as u16);
-                    let reposition = match position {
-                        // The font already placed the ink in the corner.
-                        vertical::PunctPosition::Corner => !substituted,
-                        // Taiwanese style centers the marks, which overrides
-                        // the font's corner-positioned glyph.
-                        vertical::PunctPosition::Center => true,
-                    };
-                    if reposition {
-                        // `x_offset` runs down the line and `y_offset` across
-                        // it, towards the right of the page.
-                        if let Some((across, along)) = vertical::punct_ink_shift(
-                            &font,
-                            info.glyph_id as u16,
-                            position,
-                            x_offset,
-                            y_offset,
-                        ) {
-                            y_offset += across;
-                            x_offset += along;
-                        }
+            {
+                // Whether the font substituted a vertical glyph. If the
+                // glyph id is still the one of the character itself, no
+                // substitution took place.
+                let substituted = !font
+                    .ttf()
+                    .glyph_index(c)
+                    .is_some_and(|id| id.0 == info.glyph_id as u16);
+                let reposition = match position {
+                    // The font already placed the ink in the corner.
+                    vertical::PunctPosition::Corner => !substituted,
+                    // Taiwanese style centers the marks, which overrides
+                    // the font's corner-positioned glyph.
+                    vertical::PunctPosition::Center => true,
+                };
+                if reposition {
+                    // `x_offset` runs down the line and `y_offset` across
+                    // it, towards the right of the page.
+                    if let Some((across, along)) = vertical::punct_ink_shift(
+                        &font,
+                        info.glyph_id as u16,
+                        position,
+                        x_offset,
+                        y_offset,
+                    ) {
+                        y_offset += across;
+                        x_offset += along;
                     }
                 }
             }
@@ -1750,7 +1749,7 @@ fn apply_korean_vertical_rules(ctx: &mut ShapingContext, adjust: PunctAdjust) {
     // With `punct-adjust: half`, the user explicitly asks for half-width
     // punctuation.
     if !matches!(adjust, PunctAdjust::Half) {
-        for glyph in ctx.glyphs.iter_mut() {
+        for glyph in &mut ctx.glyphs {
             if glyph.is_cjk_punctuation() {
                 glyph.adjustability = Adjustability::default();
                 glyph.grid_locked = true;
@@ -1758,28 +1757,25 @@ fn apply_korean_vertical_rules(ctx: &mut ShapingContext, adjust: PunctAdjust) {
         }
     }
 
-    // The boundaries at which the inter-character width may not be widened.
-    // Glyphs of the same cluster always stay together.
-    let forbidden: Vec<bool> = (1..ctx.glyphs.len())
-        .map(|i| {
-            let before = &ctx.glyphs[i - 1];
-            let after = &ctx.glyphs[i];
-            before.range.start != after.range.start
-                && korean::no_widen_between(before.c, after.c)
-        })
-        .collect();
+    // klreq 7.1.4: Within a string of footnote numbers (a super- or subscript
+    // run), the inter-character width is not widened either.
+    let script = ctx.shift_settings.is_some();
 
-    for (i, &forbidden) in forbidden.iter().enumerate() {
-        if !forbidden {
+    // The boundaries at which the inter-character width may not be widened.
+    // Glyphs of the same cluster always stay together. Justification widens the
+    // gap after a glyph (and, through the adjustability, before the next one).
+    for i in (1..ctx.glyphs.len()).rev() {
+        let (before, after) = ctx.glyphs.split_at_mut(i);
+        let (before, after) = (&mut before[i - 1], &mut after[0]);
+        if before.range.start == after.range.start
+            || !(script || korean::no_widen_between(before.c, after.c))
+        {
             continue;
         }
 
-        // Justification widens the gap after a glyph (and, through the
-        // adjustability, before the next one).
-        let (before, after) = ctx.glyphs.split_at_mut(i + 1);
-        before[i].is_justifiable = false;
-        before[i].adjustability.stretchability.1 = Em::zero();
-        after[0].adjustability.stretchability.0 = Em::zero();
+        before.is_justifiable = false;
+        before.adjustability.stretchability.1 = Em::zero();
+        after.adjustability.stretchability.0 = Em::zero();
     }
 }
 
@@ -1812,7 +1808,7 @@ fn calculate_adjustability(ctx: &mut ShapingContext) {
     // justification.
     let punct_adjust = ctx.styles.get_cloned(TextElem::punct_adjust);
     if matches!(punct_adjust, PunctAdjust::Solid) {
-        for glyph in ctx.glyphs.iter_mut() {
+        for glyph in &mut ctx.glyphs {
             if glyph.is_cjk_punctuation() {
                 glyph.adjustability = Adjustability::default();
                 glyph.grid_locked = true;
@@ -1837,7 +1833,7 @@ fn calculate_adjustability(ctx: &mut ShapingContext) {
         let upright = ctx.styles.get(TextElem::writing_mode).is_vertical()
             && !ctx.sideways;
 
-        for glyph in ctx.glyphs.iter_mut() {
+        for glyph in &mut ctx.glyphs {
             if is_half_width_punct(glyph.c) {
                 glyph.adjustability = Adjustability::default();
                 glyph.grid_locked = true;
@@ -1900,7 +1896,7 @@ fn calculate_adjustability(ctx: &mut ShapingContext) {
     // The rule-based adjustments above (consecutive punctuation, line start and
     // line end) stay in effect.
     if matches!(punct_adjust, PunctAdjust::Grid) {
-        for glyph in ctx.glyphs.iter_mut() {
+        for glyph in &mut ctx.glyphs {
             if glyph.is_cjk_punctuation() || glyph.is_cj_script() {
                 glyph.grid_locked = true;
                 glyph.is_justifiable = false;

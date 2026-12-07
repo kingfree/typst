@@ -20,7 +20,7 @@ use crate::shapes::styled_rect;
 /// page, `vertical-lr` towards the right.
 ///
 /// Underlines are drawn on the right of the column and overlines on the left, which is where
-/// vertical text puts them (JIS X 4051, CLReq). The distance from the em box edge is the same as in
+/// vertical text puts them (JIS X 4051, `CLReq`). The distance from the em box edge is the same as in
 /// horizontal mode: An underline sits `|position| - |descender|` outside the em box's bottom edge,
 /// an overline `position - ascender` outside its top edge. A user-provided `offset` is measured
 /// from the corresponding em box edge; for a strikethrough it is measured from the column's axis

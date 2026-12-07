@@ -23,6 +23,7 @@ use typst_library::text::{
     is_default_ignorable,
 };
 use typst_utils::SliceExt;
+use unicode_bidi::BidiClass;
 
 use super::deco::decorate_vertical;
 use super::shaping::{CjkPunctStyle, ShapedGlyph, ShapedText};
@@ -112,7 +113,7 @@ pub(super) fn orientation_at(text: &str, i: usize, rotate_all: bool) -> Orientat
     if is_upright(c) || is_default_ignorable(c) {
         return Orientation::Upright;
     }
-    if rotate_all || is_rotated_vertical(c) {
+    if rotate_all || is_rotated_vertical(c) || is_rtl(c) {
         return Orientation::Sideways;
     }
 
@@ -204,10 +205,20 @@ pub(super) fn orientations(
         .collect()
 }
 
+/// Whether the character belongs to a right-to-left script.
+///
+/// CSS `text-orientation: mixed` typesets the characters of horizontal
+/// scripts sideways, "as if in a horizontal layout, but rotated 90° clockwise".
+/// For right-to-left scripts this is not optional: Their glyphs are contextual
+/// and mirrored, so even an isolated letter must not be set upright.
+pub(super) fn is_rtl(c: char) -> bool {
+    matches!(unicode_bidi::bidi_class(c), BidiClass::R | BidiClass::AL)
+}
+
 /// Whether a character is always rotated sideways in vertical writing mode.
 ///
 /// These scripts are written vertically in their fonts' native orientation, so
-/// in horizontal layout they lie on their side (UCD VerticalOrientation = R).
+/// in horizontal layout they lie on their side (UCD `VerticalOrientation` = R).
 /// The 90° clockwise rotation that a sideways run receives from the page-level
 /// rotation restores their native orientation. They must be rotated even when
 /// isolated, which is why they do not consult their neighbors.
@@ -270,7 +281,7 @@ pub(super) fn is_rotated_upright(c: char) -> bool {
 /// setting it sideways.
 ///
 /// The fullwidth colon and semicolon are an exception: In Chinese and Korean typography they are
-/// upright and centered in vertical text as well (CLReq 2.1.2, 教育部《重訂標點符號手冊》), and
+/// upright and centered in vertical text as well (`CLReq` 2.1.2, 教育部《重訂標點符號手冊》), and
 /// fonts for Chinese provide that upright form as the *default* glyph, substituting a rotated one
 /// only for some languages. Rotating them would turn the Taiwan-style forms into Japanese ones, so
 /// they are only rotated for Japanese.
@@ -463,7 +474,6 @@ pub(super) fn build_vertical(
         if shaped.combined {
             // 縦中横: The run is shaped horizontally and set upright in a
             // single em box. It is scaled down if it is wider than the box.
-            // Decorations are not applied to combined runs.
             let mut item = item;
             let em = item.size;
             let natural = item.width();
@@ -475,7 +485,21 @@ pub(super) fn build_vertical(
             let mut run = Frame::soft(Size::new(thickness, em));
             let x = (thickness - width) / 2.0 + if lr { shift } else { -shift };
             let y = (em - height) / 2.0;
-            run.push(Point::new(x, y), FrameItem::Text(item));
+            if decos.is_empty() {
+                run.push(Point::new(x, y), FrameItem::Text(item));
+            } else {
+                run.push(Point::new(x, y), FrameItem::Text(item.clone()));
+                // The composition is treated as a single upright glyph for
+                // layout and decoration (CSS Writing Modes 4), so the line
+                // decoration spans the whole em box.
+                let axis = thickness / 2.0 + shift;
+                let half = size / 2.0;
+                for deco in &decos {
+                    decorate_vertical(
+                        &mut frame, deco, &item, em, offset, axis - half, axis + half,
+                    );
+                }
+            }
             let mut group = GroupItem::new(run);
             if lr {
                 group.transform = mirror_transform();
@@ -559,7 +583,7 @@ pub(super) enum PunctPosition {
     /// mainland Chinese vertical text use for the marks.
     Corner,
     /// The center of the em box. This is what Taiwanese vertical text uses for
-    /// the marks (CLReq 2.1.2, 教育部《重訂標點符號手冊》).
+    /// the marks (`CLReq` 2.1.2, 教育部《重訂標點符號手冊》).
     Center,
 }
 
@@ -742,6 +766,11 @@ mod tests {
         // Mongolian is sideways even when isolated.
         assert_eq!(orientation("\u{1820}"), [Sideways]);
         assert_eq!(orientation("字\u{1820}字"), [Upright, Sideways, Upright]);
+        // Right-to-left scripts are sideways even when isolated, so that their
+        // contextual and mirrored glyphs stay intact.
+        assert_eq!(orientation("\u{05D0}"), [Sideways]);
+        assert_eq!(orientation("字\u{05D0}字"), [Upright, Sideways, Upright]);
+        assert_eq!(orientation("\u{0627}"), [Sideways]);
         // With `rotate_all`, isolated Latin letters are sideways too.
         let text = "a字b";
         assert_eq!(

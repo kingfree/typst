@@ -14,11 +14,82 @@
 //!   6.1.2 and 6.1.3 (punctuation marks per writing direction).
 //! - Justification: klreq 7.2.2 (restrictions on inter-character width
 //!   adjustment).
+//!
+//! All rules that are specific to Korean share one classification of
+//! characters into the classes of klreq's punctuation table.
 
 use icu_properties::props::LineBreak;
 use typst_library::text::FontInstance;
 
 use super::linebreak::LINEBREAK_DATA;
+
+/// The character classes of klreq's punctuation table.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum Klass {
+    /// cl1: Hangul opening parenthesis.
+    OpenBracket,
+    /// cl2: Hangul closing parenthesis.
+    CloseBracket,
+    /// cl4: Latin closing parenthesis. UAX #14 already forbids a break before
+    /// it (LB13); the class makes the line-head rule explicit.
+    LatinCloseParen,
+    /// cl5: Hyphen symbols.
+    Hyphen,
+    /// cl6: Dividing punctuation marks.
+    Dividing,
+    /// cl7: Middle dots.
+    MiddleDot,
+    /// cl8: Period marks.
+    Period,
+    /// cl9: Commas.
+    Comma,
+    /// cl10: Inseparable characters.
+    Inseparable,
+    /// cl11: Ditto mark.
+    Ditto,
+    /// cl12: Prolonged sound mark.
+    Prolonged,
+    /// cl13: Prefixed abbreviations.
+    Prefix,
+    /// cl14: Postfixed abbreviations.
+    Suffix,
+    /// cl15: The ideographic space.
+    IdeographicSpace,
+    /// Arabic and Hanja numerals (klreq 7.1.4).
+    Numeral,
+    /// Everything else.
+    Other,
+}
+
+impl Klass {
+    /// Whether this is a period or comma mark, after which a line break stays
+    /// allowed.
+    fn is_mark(self) -> bool {
+        matches!(self, Klass::Period | Klass::Comma)
+    }
+}
+
+/// The class of a character in klreq's punctuation table.
+fn classify(c: char) -> Klass {
+    match c {
+        '（' | '｛' | '［' | '〔' | '《' | '「' | '『' | '‘' | '“' => Klass::OpenBracket,
+        '）' | '｝' | '］' | '〕' | '》' | '」' | '』' | '’' | '”' => Klass::CloseBracket,
+        ')' | ']' | '}' => Klass::LatinCloseParen,
+        '‐' | '-' | '—' | '―' | '〜' | '～' => Klass::Hyphen,
+        '？' | '！' => Klass::Dividing,
+        '·' | ':' | ';' | '：' | '；' | '・' => Klass::MiddleDot,
+        '.' | '。' | '．' | '\u{FF61}' => Klass::Period,
+        ',' | '、' | '，' | '\u{FF64}' => Klass::Comma,
+        '…' | '‥' => Klass::Inseparable,
+        '〃' => Klass::Ditto,
+        'ー' => Klass::Prolonged,
+        '$' | '¥' | '₩' => Klass::Prefix,
+        '%' | '℃' | '℉' => Klass::Suffix,
+        '\u{3000}' => Klass::IdeographicSpace,
+        _ if c.is_numeric() => Klass::Numeral,
+        _ => Klass::Other,
+    }
+}
 
 /// Whether the character is a Hangul syllable or a Hanja, i.e. a character
 /// that Korean line breaking treats as part of a word. CSS WG issue #14627
@@ -47,29 +118,18 @@ pub(super) fn is_letter_unit(c: char) -> bool {
 }
 
 /// Whether the character may not start a line in Korean text (klreq 7.1.2).
-///
-/// The default line breaking rules already forbid a break before closing
-/// punctuation, exclamation marks, non-starters, infix separators and symbols.
-/// This adds the characters that klreq lists but UAX #14 leaves breakable: the
-/// em dash (cl5), the middle dot (cl7) and the ditto mark (cl11).
 pub(super) fn no_line_start(c: char) -> bool {
     matches!(
-        c,
-        // cl2: Closing parentheses and quotation marks.
-        '）' | '｝' | '］' | '〕' | '》' | '」' | '』' | '’' | '”'
-            | ')' | '}' | ']'
-        // cl5: Hyphen symbols.
-        | '‐' | '-' | '—' | '―' | '〜' | '～'
-        // cl6: Dividing punctuation marks.
-        | '？' | '！'
-        // cl7: Middle dots.
-        | '·' | ':' | ';' | '：' | '；'
-        // cl8, cl9: Periods and commas.
-        | '.' | '。' | '．' | '、' | ',' | '，'
-        // cl11: Ditto mark. cl12: Prolonged sound mark.
-        | '〃' | 'ー'
-        // Halfwidth forms.
-        | '\u{FF61}' | '\u{FF64}'
+        classify(c),
+        Klass::CloseBracket
+            | Klass::LatinCloseParen
+            | Klass::Hyphen
+            | Klass::Dividing
+            | Klass::MiddleDot
+            | Klass::Period
+            | Klass::Comma
+            | Klass::Ditto
+            | Klass::Prolonged
     )
 }
 
@@ -81,7 +141,7 @@ pub(super) fn attached_to_next(c: char) -> bool {
         // periods and commas share the class of the closing brackets, but a
         // break after them stays allowed.
         LineBreak::ClosePunctuation | LineBreak::CloseParenthesis | LineBreak::Quotation => {
-            !is_mark(c)
+            !classify(c).is_mark()
         }
         // Postfix symbols (`50%가`), inseparable characters (`글쎄…라고`) and
         // symbols (`서울/부산행`).
@@ -90,71 +150,39 @@ pub(super) fn attached_to_next(c: char) -> bool {
     }
 }
 
-/// Whether the character is a period or comma mark (klreq cl8, cl9).
-pub(super) fn is_mark(c: char) -> bool {
-    matches!(c, '.' | '。' | '．' | '、' | ',' | '，' | '\u{FF61}' | '\u{FF64}')
-}
-
-/// Whether the character is a Hangul opening or closing parenthesis (klreq
-/// cl1, cl2).
-pub(super) fn is_bracket(c: char) -> bool {
-    matches!(
-        c,
-        '（' | '｛' | '［' | '〔' | '《' | '「' | '『' | '‘' | '“'
-            | '）' | '｝' | '］' | '〕' | '》' | '」' | '』' | '’' | '”'
-    )
-}
-
-/// Whether the character is a middle dot (klreq cl7).
-pub(super) fn is_middle_dot(c: char) -> bool {
-    matches!(c, '·' | ':' | ';' | '：' | '；' | '・')
-}
-
-/// Whether the character is a dividing punctuation mark (klreq cl6).
-pub(super) fn is_dividing(c: char) -> bool {
-    matches!(c, '？' | '！')
-}
-
-/// Whether the character is a hyphen symbol (klreq cl5).
-pub(super) fn is_hyphen(c: char) -> bool {
-    matches!(c, '‐' | '-' | '—' | '―' | '〜' | '～')
-}
-
 /// Whether the inter-character width between `before` and `after` may not be
 /// widened when a Korean line is adjusted (klreq 7.2.2).
 ///
 /// This is done so that characters and symbols that belong together stay
 /// grouped as one word.
 pub(super) fn no_widen_between(before: char, after: char) -> bool {
-    // Before and after parentheses, periods, commas, middle dots, dividing
-    // punctuation marks, hyphens and fullwidth spaces.
-    if is_bracket(before)
-        || is_bracket(after)
-        || is_mark(before)
-        || is_mark(after)
-        || is_middle_dot(before)
-        || is_middle_dot(after)
-        || is_dividing(before)
-        || is_dividing(after)
-        || is_hyphen(before)
-        || is_hyphen(after)
-        || before == '\u{3000}'
-        || after == '\u{3000}'
-    {
+    /// The classes that may not be widened apart from their neighbors.
+    const ADJACENT: [Klass; 8] = [
+        Klass::OpenBracket,
+        Klass::CloseBracket,
+        Klass::Period,
+        Klass::Comma,
+        Klass::MiddleDot,
+        Klass::Dividing,
+        Klass::Hyphen,
+        Klass::IdeographicSpace,
+    ];
+
+    let (a, b) = (classify(before), classify(after));
+
+    // klreq 7.2.2: Before and after parentheses, periods, commas, middle dots,
+    // dividing punctuation marks, hyphens and fullwidth spaces.
+    if ADJACENT.contains(&a) || ADJACENT.contains(&b) {
         return true;
     }
 
-    // The cases of klreq 7.1.4: Sequences of em dashes and ellipses, numerals
-    // and numerals with their prefix or suffix symbols.
-    let inseparable = |c: char| matches!(c, '—' | '―' | '…' | '‥');
-    let numeral = |c: char| c.is_numeric();
-    let prefix = |c: char| matches!(c, '$' | '¥' | '₩');
-    let suffix = |c: char| matches!(c, '%' | '℃' | '℉');
-
-    (inseparable(before) && inseparable(after))
-        || (numeral(before) && numeral(after))
-        || (prefix(before) && numeral(after))
-        || (numeral(before) && suffix(after))
+    // The cases of klreq 7.1.4: Sequences of ellipses, numerals and numerals
+    // with their prefix or suffix symbols. Sequences of em dashes are covered
+    // by the hyphen class above.
+    (a == Klass::Inseparable && b == Klass::Inseparable)
+        || (a == Klass::Numeral && b == Klass::Numeral)
+        || (a == Klass::Prefix && b == Klass::Numeral)
+        || (a == Klass::Numeral && b == Klass::Suffix)
 }
 
 /// The character that Korean vertical writing uses instead of `c` (klreq
@@ -267,6 +295,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_classify() {
+        assert_eq!(classify('（'), Klass::OpenBracket);
+        assert_eq!(classify('」'), Klass::CloseBracket);
+        assert_eq!(classify(')'), Klass::LatinCloseParen);
+        assert_eq!(classify('—'), Klass::Hyphen);
+        assert_eq!(classify('！'), Klass::Dividing);
+        assert_eq!(classify('·'), Klass::MiddleDot);
+        assert_eq!(classify('。'), Klass::Period);
+        assert_eq!(classify('、'), Klass::Comma);
+        assert_eq!(classify('…'), Klass::Inseparable);
+        assert_eq!(classify('〃'), Klass::Ditto);
+        assert_eq!(classify('ー'), Klass::Prolonged);
+        assert_eq!(classify('₩'), Klass::Prefix);
+        assert_eq!(classify('℃'), Klass::Suffix);
+        assert_eq!(classify('\u{3000}'), Klass::IdeographicSpace);
+        assert_eq!(classify('7'), Klass::Numeral);
+        assert_eq!(classify('한'), Klass::Other);
+    }
+
+    #[test]
     fn test_is_letter() {
         for c in ['한', '글', '漢', '字'] {
             assert!(is_letter(c), "{c:?} should be a Korean letter");
@@ -278,12 +326,10 @@ mod tests {
 
     #[test]
     fn test_no_line_start() {
-        // klreq 7.1.2: The characters that UAX #14 leaves breakable.
-        for c in ['—', '―', '·', '〃'] {
-            assert!(no_line_start(c), "{c:?} may not start a line");
-        }
-        // The other ones are already covered by the default rules.
-        for c in ['）', '」', '』', '”', '？', '！', '：', '；', '。', '、', ',', '.', 'ー'] {
+        for c in [
+            '）', '」', '』', '”', ')', ']', '}', '—', '―', '·', '〃', '？', '！', '：', '；',
+            '。', '、', ',', '.', 'ー',
+        ] {
             assert!(no_line_start(c), "{c:?} may not start a line");
         }
         // Opening parentheses and letters may start a line.

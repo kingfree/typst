@@ -716,6 +716,11 @@ fn breakpoints(p: &Preparation, mut f: impl FnMut(usize, Breakpoint)) {
         _ => *SEGMENTER,
     };
 
+    // Whether any of the rules below can apply at all. This is determined once
+    // per paragraph, so that the common case does not pay for the per-breakpoint
+    // style lookups.
+    let rules = Rules::of(p);
+
     let mut last = 0;
     let mut iter = segmenter.segment_str(text).peekable();
     let mut next_url_scheme = find_url_scheme(text, 0);
@@ -789,9 +794,10 @@ fn breakpoints(p: &Preparation, mut f: impl FnMut(usize, Breakpoint)) {
         };
 
         // Korean line breaking rules (klreq 7.1, CSS WG issue #14627).
-        if breakpoint == Breakpoint::Normal
+        if rules.any()
+            && breakpoint == Breakpoint::Normal
             && let Some(next) = text[point..].chars().next()
-            && korean_break_forbidden(p, point - c.len_utf8(), point, c, next)
+            && break_forbidden(p, &rules, point - c.len_utf8(), point, c, next)
         {
             continue;
         }
@@ -968,6 +974,49 @@ fn word_break_at(p: &Preparation, offset: usize) -> WordBreak {
         .map_or(WordBreak::Normal, |text| text.styles.get(TextElem::word_break))
 }
 
+/// Which of the additional line breaking rules can apply to a paragraph.
+///
+/// Both properties are only uniform for a paragraph if all of its children
+/// agree; otherwise they are looked up per breakpoint.
+struct Rules {
+    /// Whether `word-break: keep-all` can occur.
+    keep_all: bool,
+    /// Whether Korean text can occur in a setting where its rules apply.
+    korean: bool,
+}
+
+impl Rules {
+    fn of(p: &Preparation) -> Self {
+        let keep_all = match p.config.word_break {
+            Some(word_break) => word_break == WordBreak::KeepAll,
+            None => true,
+        };
+
+        // The Korean rules apply in vertical writing mode and, for horizontal
+        // text, only when word-based breaking is requested explicitly, so that
+        // horizontal Korean text keeps its previous behavior.
+        let korean = (p.config.vertical || keep_all)
+            && match p.config.lang {
+                Some(lang) => lang == Lang::KOREAN,
+                None => true,
+            };
+
+        Self { keep_all, korean }
+    }
+
+    /// Whether any rule can apply at all.
+    fn any(&self) -> bool {
+        self.keep_all || self.korean
+    }
+}
+
+/// Whether the text at the given offset is a super- or subscript.
+fn is_script_at(p: &Preparation, offset: usize) -> bool {
+    let (_, item) = p.get(offset);
+    item.text()
+        .is_some_and(|text| text.styles.get(TextElem::shift_settings).is_some())
+}
+
 /// Whether a line break between `prev` (which starts at `prev_start`) and
 /// `next` (which starts at `point`) is forbidden.
 ///
@@ -975,18 +1024,15 @@ fn word_break_at(p: &Preparation, offset: usize) -> WordBreak {
 /// only at word boundaries (어절 단위, `text.word-break: "keep-all"`). In both
 /// cases, punctuation and symbols must not be split off from the word they
 /// belong to (klreq 7.1.2–7.1.4, CSS WG issue #14627).
-///
-/// The Korean rules are applied in vertical writing mode and, for horizontal
-/// text, only when word-based breaking is requested explicitly, so that
-/// horizontal Korean text keeps its previous behavior.
-fn korean_break_forbidden(
+fn break_forbidden(
     p: &Preparation,
+    rules: &Rules,
     prev_start: usize,
     point: usize,
     prev: char,
     next: char,
 ) -> bool {
-    let keep_all = word_break_at(p, point) == WordBreak::KeepAll;
+    let keep_all = rules.keep_all && word_break_at(p, point) == WordBreak::KeepAll;
 
     // `word-break: keep-all` suppresses the implicit opportunities between
     // typographic letter units, for any language.
@@ -994,7 +1040,7 @@ fn korean_break_forbidden(
         return true;
     }
 
-    if !keep_all && !p.config.vertical {
+    if !rules.korean || (!keep_all && !p.config.vertical) {
         return false;
     }
 
@@ -1016,6 +1062,12 @@ fn korean_break_forbidden(
         || (korean::is_letter(prev)
             && matches!(LINEBREAK_DATA.get(next), LineBreak::OpenPunctuation))
     {
+        return true;
+    }
+
+    // klreq 7.1.4: No break between a base character and its super- or
+    // subscript, and none within a string of footnote numbers.
+    if is_script_at(p, prev_start) || is_script_at(p, point) {
         return true;
     }
 

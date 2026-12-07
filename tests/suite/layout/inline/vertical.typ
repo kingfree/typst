@@ -586,6 +586,39 @@ abc#layout(size => {
 #set par(leading: 0pt, justify: true)
 #block(inline-size: 9em)[가「나」다 라·마#linebreak(justify: true)]
 
+--- vertical-combined-decoration paged ---
+// A combined 縦中横 run is treated as a single upright glyph for layout and
+// decoration (CSS Writing Modes 4), so its decoration spans the whole em box.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
+#set text(combine-upright: "digits")
+#set par(leading: 5pt)
+#underline[甲12乙]#overline[丙34丁]
+
+--- vertical-rtl paged ---
+// Right-to-left scripts are typeset sideways, as if in a horizontal layout
+// (CSS `text-orientation: mixed`), and keep their bidi direction, so that
+// their contextual and mirrored glyphs stay intact: The Arabic word is rotated
+// and joined, and the isolated Hebrew letter is rotated as well (the
+// orientation rule itself is unit-tested in `vertical.rs`).
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: ("Noto Serif Hebrew", "Noto Sans Arabic", "Noto Serif CJK JP"), size: 10pt, writing-mode: "vertical-rl")
+#set par(leading: 5pt)
+甲 مرحبا 乙 א
+
+--- vertical-korean-script paged ---
+// klreq 7.1.4: No line break between a base character and its super- or
+// subscript, and none within a string of footnote numbers.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK KR", lang: "ko", size: 10pt, writing-mode: "vertical-rl")
+#set par(leading: 0pt)
+#context {
+  let lines(s) = measure(block(inline-size: 2.2em)[#s]).height
+  // 가¹²³⁴⁵: The script stays with its base, so the line is not broken.
+  assert.eq(lines[가#super[12345]], 10pt)
+}
+가#super[12345]나
+
 --- vertical-synthesized-metrics paged ---
 // Fonts without vertical metrics get a synthesized character frame of one em
 // (CSS Writing Modes 3 requires user agents to synthesize them). A single

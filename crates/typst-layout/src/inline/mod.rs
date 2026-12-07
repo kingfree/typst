@@ -211,8 +211,7 @@ fn layout_inline_impl<'a>(
                 }) {
                     engine.sink.warn(warning!(
                         d.elem.span(),
-                        "inline layout did not stabilize within {} iterations",
-                        MAX_ITERATIONS;
+                        "inline layout did not stabilize within {MAX_ITERATIONS} iterations";
                         hint: "the items are laid out with the width of the previous iteration";
                     ));
                 }
@@ -220,7 +219,7 @@ fn layout_inline_impl<'a>(
             }
 
             // Only the items whose hint changed have to be laid out again.
-            for (_, item) in p.items.iter_mut() {
+            for (_, item) in &mut p.items {
                 if let Item::Deferred(d) = item {
                     let hint = new_hints[d.index];
                     if hint != hints[d.index] {
