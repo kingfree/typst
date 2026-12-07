@@ -635,6 +635,15 @@ impl<'a> ShapedText<'a> {
             .unwrap_or(false)
     }
 
+    /// Whether the last glyph is counted by [`Self::justifiables`].
+    ///
+    /// With `text.punct-adjust: grid` / `half` and under the Korean vertical
+    /// rules CJK glyphs are locked against justification, so a trailing CJK
+    /// glyph is not necessarily part of that count.
+    pub fn last_glyph_is_justifiable(&self) -> bool {
+        self.glyphs.last().is_some_and(|g| g.is_justifiable())
+    }
+
     /// The stretchability of the text.
     pub fn stretchability(&self) -> Abs {
         self.glyphs
@@ -856,6 +865,7 @@ pub fn shape_range<'a>(
     bidi: &BidiInfo<'a>,
     range: Range,
     styles: StyleChain<'a>,
+    spacing: &[usize],
 ) {
     let script = styles.get(TextElem::script);
     let lang = styles.get(TextElem::lang);
@@ -958,6 +968,7 @@ pub fn shape_range<'a>(
             lang == Lang::VIETNAMESE,
             styles.get(TextElem::combine_upright),
             styles.get(TextElem::combine_upright_max),
+            spacing,
         )
     } else {
         Vec::new()

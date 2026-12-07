@@ -62,11 +62,15 @@ impl Line<'_> {
             count += shaped.justifiables();
         }
 
-        // CJK character at line end should not be adjusted.
+        // CJK character at line end should not be adjusted. Only subtract it if
+        // it was counted in the first place: with `text.punct-adjust: grid` /
+        // `half` and under the Korean vertical rules CJK glyphs are locked
+        // against justification, so the count can be zero while the last glyph
+        // is still CJK, and subtracting would underflow.
         if self
             .items
             .trailing_text()
-            .map(|s| s.cjk_justifiable_at_last())
+            .map(|s| s.cjk_justifiable_at_last() && s.last_glyph_is_justifiable())
             .unwrap_or(false)
         {
             count -= 1;

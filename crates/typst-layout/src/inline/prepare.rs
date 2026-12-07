@@ -86,6 +86,28 @@ pub fn prepare<'a>(
         .iter()
         .any(|level| level.is_ltr() != default_level.is_ltr());
 
+    // Byte offsets of the spacing items (h(), indents, fractional spacing),
+    // ascending. They stand in for a space in the full text, but the vertical
+    // orientation pass must not treat them as a word boundary: an explicit
+    // h() inside a word would otherwise split it into an upright and a
+    // sideways run. Collected up front because the neighbours of a character
+    // can lie behind a spacing item that comes later in the paragraph.
+    let mut spacing = Vec::new();
+    {
+        let mut offset = 0;
+        for segment in &segments {
+            if let Segment::Item(item) = segment {
+                if matches!(
+                    item,
+                    Item::Absolute(..) | Item::Indent(..) | Item::Fractional(..)
+                ) {
+                    spacing.push(offset);
+                }
+            }
+            offset += segment.textual_len();
+        }
+    }
+
     let mut cursor = 0;
     let mut items = Vec::with_capacity(segments.len());
 
@@ -97,7 +119,7 @@ pub fn prepare<'a>(
 
         match segment {
             Segment::Text(_, styles) => {
-                shape_range(&mut items, engine, text, &bidi, range, styles);
+                shape_range(&mut items, engine, text, &bidi, range, styles, &spacing);
             }
             Segment::Item(item) => items.push((range, item)),
         }

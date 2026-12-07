@@ -108,7 +108,19 @@ pub(super) fn is_upright(c: char) -> bool {
 /// With `rotate_all`, every non-upright character is rotated sideways, even
 /// when isolated; this is what Vietnamese needs, as its words must stay
 /// intact.
-pub(super) fn orientation_at(text: &str, i: usize, rotate_all: bool) -> Orientation {
+///
+/// `spacing` holds the byte offsets of the spacing items (`h()`, indents and
+/// fractional spacing) in `text`, sorted ascending. They stand in for a space
+/// in the full paragraph text, but unlike a real space they are a layout
+/// adjustment rather than a word boundary, so they are skipped when looking at
+/// the neighbours — otherwise an `h()` inside a word splits it into an upright
+/// and a sideways run.
+pub(super) fn orientation_at(
+    text: &str,
+    i: usize,
+    rotate_all: bool,
+    spacing: &[usize],
+) -> Orientation {
     let Some(c) = text[i..].chars().next() else { return Orientation::Upright };
     if is_upright(c) || is_default_ignorable(c) {
         return Orientation::Upright;
@@ -117,17 +129,20 @@ pub(super) fn orientation_at(text: &str, i: usize, rotate_all: bool) -> Orientat
         return Orientation::Sideways;
     }
 
-    // Default-ignorable characters (zero-width space, BiDi controls, …) do not
-    // take part in the decision.
+    // Default-ignorable characters (zero-width space, BiDi controls, …) and
+    // spacing items do not take part in the decision.
+    let relevant = |idx: usize, c: char| {
+        !is_default_ignorable(c) && spacing.binary_search(&idx).is_err()
+    };
     let before = text[..i]
-        .chars()
+        .char_indices()
         .rev()
-        .find(|c| !is_default_ignorable(*c))
-        .is_some_and(|c| !is_upright(c));
+        .find(|&(idx, c)| relevant(idx, c))
+        .is_some_and(|(_, c)| !is_upright(c));
     let after = text[i + c.len_utf8()..]
-        .chars()
-        .find(|c| !is_default_ignorable(*c))
-        .is_some_and(|c| !is_upright(c));
+        .char_indices()
+        .find(|&(idx, c)| relevant(i + c.len_utf8() + idx, c))
+        .is_some_and(|(_, c)| !is_upright(c));
 
     match before || after {
         true => Orientation::Sideways,
@@ -146,13 +161,16 @@ pub(super) fn orientations(
     rotate_all: bool,
     combine: CombineUpright,
     max: usize,
+    spacing: &[usize],
 ) -> Vec<(usize, Orientation)> {
     let chars: Vec<(usize, char)> = text[range.clone()]
         .char_indices()
         .map(|(i, c)| (range.start + i, c))
         .collect();
-    let mut orientations: Vec<Orientation> =
-        chars.iter().map(|&(i, _)| orientation_at(text, i, rotate_all)).collect();
+    let mut orientations: Vec<Orientation> = chars
+        .iter()
+        .map(|&(i, _)| orientation_at(text, i, rotate_all, spacing))
+        .collect();
 
     if !matches!(combine, CombineUpright::None) && max >= 2 {
         let eligible = |c: char| match combine {
@@ -724,7 +742,14 @@ mod tests {
     use super::*;
 
     fn orientation(text: &str) -> Vec<Orientation> {
-        text.char_indices().map(|(i, _)| orientation_at(text, i, false)).collect()
+        text.char_indices().map(|(i, _)| orientation_at(text, i, false, &[])).collect()
+    }
+
+    /// The orientation of `text` with spacing items at the given byte offsets.
+    fn orientation_with(text: &str, spacing: &[usize]) -> Vec<Orientation> {
+        text.char_indices()
+            .map(|(i, _)| orientation_at(text, i, false, spacing))
+            .collect()
     }
 
     #[test]
@@ -795,8 +820,31 @@ mod tests {
         // With `rotate_all`, isolated Latin letters are sideways too.
         let text = "a字b";
         assert_eq!(
-            text.char_indices().map(|(i, _)| orientation_at(text, i, true)).collect::<Vec<_>>(),
+            text.char_indices()
+                .map(|(i, _)| orientation_at(text, i, true, &[]))
+                .collect::<Vec<_>>(),
             [Sideways, Upright, Sideways],
         );
+    }
+
+    #[test]
+    fn test_spacing_does_not_split_words() {
+        use Orientation::*;
+        // A spacing item stands in for a space in the full text, but it is a
+        // layout adjustment rather than a word boundary: `M#h(0.5em)iniMax`
+        // must stay one sideways run instead of an upright `M` plus a
+        // sideways `iniMax`.
+        let text = "由M iniMax模型";
+        let spacing = [text.find(' ').unwrap()];
+        assert_eq!(
+            orientation_with(text, &spacing),
+            [
+                Upright, Sideways, Upright, Sideways, Sideways, Sideways, Sideways,
+                Sideways, Sideways, Upright, Upright
+            ],
+        );
+        // A real space in the text still separates words.
+        assert_eq!(orientation("a b"), [Upright, Upright, Upright]);
+        assert_eq!(orientation_with("a b", &[]), [Upright, Upright, Upright]);
     }
 }

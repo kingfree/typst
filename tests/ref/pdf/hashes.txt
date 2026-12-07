@@ -2053,7 +2053,7 @@ f990afbad97f3619e4fa4d6e4964a0b1 vertical-inline-layout-mid
 f514507ae0b03e1d5cb99893fea63bd9 vertical-inline-layout-new-line
 def9dacc0fc2fe72b8d82fb8b4648260 vertical-jis-line-end
 598348114feb51de11300e036dbcfc0a vertical-khitan
-f485284e6d6f7baccf242694baf8cc2f vertical-korean
+c2517deb2273c95aad3dfc44bea4fee8 vertical-korean
 ddfacb932730c8e2b36034f094c66207 vertical-korean-jamo
 435c5b24aa5b36e0a8184ef64af16218 vertical-korean-justification
 590ac0b8ac68f0f035731b923346ac6d vertical-korean-keep-all
