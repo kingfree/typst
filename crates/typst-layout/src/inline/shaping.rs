@@ -24,7 +24,8 @@ use unicode_script::{Script, UnicodeScript};
 
 use super::korean;
 use super::punct::{self, Class, Side, Spacing};
-use super::vertical::{self, Orientation, vertical_metrics};
+use super::vertical::{self, Orientation};
+use super::vmetrics;
 use super::{Item, Range, SpanMapper, decorate};
 use crate::modifiers::FrameModifyText;
 
@@ -1372,7 +1373,9 @@ fn shape_segment<'a>(
             let c = shaped_text[cluster..].chars().next().unwrap();
             let script = c.script();
             let (x_advance, mut x_offset, mut y_offset) = if upright {
-                vertical_metrics(&font, info.glyph_id as u16, c, Some(&pos[i]))
+                let metrics =
+                    vmetrics::metrics(&font, info.glyph_id as u16, c, Some(&pos[i]));
+                (metrics.advance, metrics.origin_along, metrics.origin_across)
             } else {
                 (
                     font.to_em(pos[i].x_advance),
@@ -1577,7 +1580,8 @@ fn shape_tofus(ctx: &mut ShapingContext, base: usize, text: &str, font: &FontIns
         let end = start + c.len_utf8();
         let script = c.script();
         let (x_advance, x_offset, y_offset) = if upright {
-            vertical_metrics(font, 0, c, None)
+            let metrics = vmetrics::metrics(font, 0, c, None);
+            (metrics.advance, metrics.origin_along, metrics.origin_across)
         } else {
             (font.x_advance(0).unwrap_or_default(), Em::zero(), Em::zero())
         };

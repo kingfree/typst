@@ -10,6 +10,7 @@ mod prepare;
 mod punct;
 mod shaping;
 mod vertical;
+mod vmetrics;
 
 use std::sync::Arc;
 

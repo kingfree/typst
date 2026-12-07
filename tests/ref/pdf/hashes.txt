@@ -2077,6 +2077,7 @@ e36e7ce2d2ad2cd0c4625b5444ada44c vertical-punctuation
 a4519c77f619d5973ea250495e110a19 vertical-shift
 3503e0f2adae676aaf7dfd95ee656304 vertical-sideways
 693c70e72d96b97bd1ef230d5310a9d9 vertical-single-char
+35f666cee4905896c5055be6fe3e722b vertical-synthesized-metrics
 e3c41d4fb3c8c2f82b604a789f5d2bcc vertical-vert-fallback
 dbdaa05da1c052445549e0fc111b1600 vertical-vert-fallback-cns
 2d805d89b8ab3459e3efaf2f6104bd95 vertical-vertical-forms

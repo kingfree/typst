@@ -586,6 +586,22 @@ abc#layout(size => {
 #set par(leading: 0pt, justify: true)
 #block(inline-size: 9em)[가「나」다 라·마#linebreak(justify: true)]
 
+--- vertical-synthesized-metrics paged ---
+// Fonts without vertical metrics get a synthesized character frame of one em
+// (CSS Writing Modes 3 requires user agents to synthesize them). A single
+// upright letter therefore occupies exactly one cell, just like it does in a
+// CJK font that provides `vmtx`.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Sans", size: 10pt, writing-mode: "vertical-rl")
+#set par(leading: 0pt)
+#context {
+  // An isolated letter is set upright in a one em frame.
+  assert.eq(measure[a].width, 10pt)
+  // Two letters are rotated sideways and keep their horizontal metrics.
+  assert(measure[ab].width < 20pt)
+}
+a b
+
 --- korean-horizontal-unchanged paged ---
 // Horizontal Korean text is unaffected: The punctuation marks are not
 // substituted and the line breaking rules of the vertical mode do not apply.

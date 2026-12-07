@@ -60,10 +60,11 @@ v = 块的推进方向      →   −X（向左）
 | 文件 | 改动 |
 |---|---|
 | `crates/typst-library/src/text/mod.rs` | 新增 `writing-mode`（`horizontal-tb` / `vertical-rl` / `vertical-lr`）、`kinsoku`（`push-out` / `push-in`）、`hanging-punctuation`、`word-break`（`normal` / `keep-all`）；`dir` 只保留 `ltr` / `rtl`，竖向值报错并提示改用 `writing-mode`；`combine-upright` / `combine-upright-max`（縦中横） |
-| `crates/typst-layout/src/inline/vertical.rs`（新） | 朝向判定、竖排度量、竖排成帧、装饰线、基线位移、竖排字形回退判定；`vertical-lr` 下正立段用镜像组、侧排段用 `flip_y`；`orientations` 标出 `combine-upright` 合并的半角字符段，成帧时横向整形、正立放进一格（必要时缩放） |
-| `crates/typst-layout/src/inline/shaping.rs` | `ShapedText` 加 `sideways` 字段与 `is_vertical()`；按朝向切分 run；自上而下整形；缺 `vert` 时把需要旋转的字符改判为侧排；约物类别 `punct_class` 与 `apply_spacing`（行中可调性来自三值表）；`punct-adjust: grid` 下所有 CJK 字符锁定为一格；`ShapingContext` 记下语言，竖排韩语在整形前替换标点（`shape_segment`）并在 `calculate_adjustability` 里应用 1em 字框与字间加宽禁止 |
+| `crates/typst-layout/src/inline/vertical.rs`（新） | 朝向判定、竖排成帧、装饰线、基线位移、竖排字形回退判定、标点墨迹校正；`vertical-lr` 下正立段用镜像组、侧排段用 `flip_y`；`orientations` 标出 `combine-upright` 合并的半角字符段，成帧时横向整形、正立放进一格（必要时缩放） |
+| `crates/typst-layout/src/inline/shaping.rs` | `ShapedText` 加 `sideways` 字段与 `is_vertical()`；按朝向切分 run；自上而下整形；缺 `vert` 时把需要旋转的字符改判为侧排；约物类别 `punct_class` 与 `apply_spacing`（行中可调性来自三值表）；`punct-adjust: grid` 下所有 CJK 字符锁定为一格；`ShapingContext` 记下语言，竖排韩语在整形前替换标点（`shape_segment`）并在 `calculate_adjustability` 里应用 1em 字框与字间加宽禁止；正立字形的竖排度量改由 `vmetrics::metrics` 提供 |
 | `crates/typst-layout/src/inline/punct.rs`（新） | 约物三值表：`Spacing { min, desired, max }` × `Position { Start, Mid, End }` × 类别（墨迹在左 / 右 / 中）；行中可压到半格，行首行末裁掉无墨迹的半格，`push-in` 时可再压到零 |
 | `crates/typst-layout/src/inline/korean.rs`（新） | klreq 标点分类（cl1–cl14）、行首禁则、标点附着、字间加宽禁止的边界、竖排符号替代（带「替换后偏移 → 原文偏移」映射） |
+| `crates/typst-layout/src/inline/vmetrics.rs`（新） | 竖排度量层：字体 `vmtx` / `VORG` 优先，缺失或不可用时合成 1em 字框（见 §10） |
 | `crates/typst-layout/src/inline/linebreak.rs` | `breakpoints()` 里按 klreq 7.1 / CSS WG #14627 过滤韩语断点；`keep-all` 抑制字形单元之间的隐式断点；新增 `text_lang_at` / `word_break_at` |
 | `crates/typst-layout/src/inline/deco.rs` | 新增 `decorate_vertical`：按行的 em 盒画装饰线（underline / overline 在 block 轴起点 / 终点一侧，strike 穿轴；落在列的哪一侧由页面变换决定） |
 | `crates/typst-layout/src/inline/mod.rs` | `Config.vertical` / `Config.lr` / `Config.kinsoku` / `Config.word_break` |
@@ -74,15 +75,15 @@ v = 块的推进方向      →   −X（向左）
 | `crates/typst-layout/src/pages/run.rs` | 区域转置 + `to_page`（`vertical-rl` 旋转、`vertical-lr` 镜像）；页眉页脚强制横排并在**页面坐标系**里排版；页级分栏与 `columns()` 走同一套 block 轴分栏（支持 `balanced` / `separator`） |
 | `crates/typst-html/src/document.rs` | 竖排下拒绝 HTML 导出 |
 | `tests/suite/layout/inline/linebreak.rs` | `kinsoku: "push-in"` 时简单断行器允许把行压到可调宽度（追込み） |
-| `tests/suite/layout/inline/vertical.typ`（新） | 55 个竖排测试 |
+| `tests/suite/layout/inline/vertical.typ`（新） | 56 个竖排测试 |
 | `tests/src/run.rs` | 测试框架：Windows 无符号链接权限时退化为复制（与竖排无关，可单独上游） |
 | `tools/vo-intersect.py` | 由 UCD `VerticalOrientation.txt` 生成 `is_rotated_upright` 的字符表 |
 
 整形细节：
 
 - `rustybuzz` 以 `Direction::TopToBottom` 整形，自动启用 `vert`；
-  字体有 `vmtx` 时用其竖排前进量与竖排原点，没有时回退到「1em 虚拟字身 +
-  0.88em 原点」。
+  竖排度量由 `inline/vmetrics.rs` 提供（字体 `vmtx` / `VORG` 优先，否则合成 1em 字框，
+  见 §10）。
 - `shape_range` 在竖排下额外按「朝向」切分 run（正立 / 侧排），侧排 run 仍按
   横向整形，保证拉丁词内的字距正确。
 - 缺 `vert` 需要侧排时，正立段复用首次整形的字形（`ShapedText::sub_glyphs`），
@@ -186,6 +187,25 @@ issue #14627（`word-break: keep-all` 不足以给出正确的韩语断行）。
 - 「基字与上 / 下标之间不加宽」（klreq 7.1.4）未实现：上 / 下标是独立的整形 run，
   跨 run 的边界加宽没有处理。
 
+## 10. 竖排度量层
+
+竖排需要自己的度量：字形沿行的前进量，以及字形原点沿行与跨行的位置。字体在 `vmtx`
+（前进高度与顶边距）与 `VORG`（CFF 字体的竖排原点）里提供它们。CSS Writing Modes 3
+要求「字体缺竖排度量时必须合成」，并明确**不规定**合成启发式——2012 年 CSS WG 的讨论
+（Koji Ishii / fantasai / Ambrose Li）结论是由实现自定。
+
+`inline/vmetrics.rs` 是回答「这个字形的竖排度量是什么」的唯一入口：
+
+| 来源 | 行为 |
+|---|---|
+| 字体有 `vmtx` 且前进量 > 0 | 用字体自己的度量：自上而下整形时取 rustybuzz 的竖排位置，否则取 `vmtx` 前进量 + `VORG` / 字形上沿推出的竖排原点 |
+| 字体没有 `vmtx`，或前进量为 0 且不是组合符号 | 合成 1em 字框：前进量 1em，原点在表意字框上沿（字体的 typo ascender / descender 恰好跨 1em 时取字体值，否则取惯例的 0.88em），跨行方向按水平前进量的一半居中 |
+
+合成帧对**任何文字的正立字形**都是 1em：CJK 字体的 `vmtx` 给的正是这个值，这样在没有
+竖排度量的拉丁字体里单独正立的字母也恰好占一格，混排时字格不被撑破（此前回退到
+「字体行高」，会把这一格拉长）。组合符号（UAX #14 类别 `CM`）允许前进量为 0——它叠在
+基字上，不合成。
+
 ## 5. 测试
 
 ```bash
@@ -193,12 +213,13 @@ cargo test --release -p typst-tests --test tests -- -p tests/suite/layout/inline
 cargo test --release -p typst-tests --test tests -- --no-report     # 全量回归
 ```
 
-全量 3975 项集成测试通过（横排路径零行为变化）；竖排测试 55 项（基础、标点、
+全量 3976 项集成测试通过（横排路径零行为变化）；竖排测试 56 项（基础、标点、
 跨回退边界的连续标点、侧排、页级分栏、`columns()`、`columns()` 分隔线、行内盒、
 装饰线、基线位移、竖排字形回退、竖排 Presentation Form、韩文、NFD 韩文、单字符、
 越南语、`dir` 竖向报错、逻辑属性、横竖混排两个方向、表格转置、页面逻辑尺寸、
 `vertical-lr` 的基础 / 侧排 / 装饰线 / 横竖混排、契丹小字断行、禁则推入与悬挂、縦中横、
-韩语的符号替代 / 断行 / `keep-all` / 1em 字框 / 字间对齐、横排韩语不变）。
+韩语的符号替代 / 断行 / `keep-all` / 1em 字框 / 字间对齐、横排韩语不变、
+无竖排度量字体合成 1em 字框）。
 
 ## 6. 与上游同步
 

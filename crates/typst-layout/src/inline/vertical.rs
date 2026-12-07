@@ -287,53 +287,6 @@ pub(super) fn needs_rotation_fallback(
         && font.ttf().glyph_index(c).is_some_and(|id| id.0 == glyph_id)
 }
 
-/// The metrics of a glyph in vertical writing mode, in the transposed
-/// coordinate system of the inline layout: The advance along the line, the
-/// offset of the glyph origin along the line and the offset of the glyph
-/// origin across the line (positive towards the right of the page).
-///
-/// If `pos` is given, it must stem from shaping with a top-to-bottom
-/// direction.
-pub(super) fn vertical_metrics(
-    font: &FontInstance,
-    glyph_id: u16,
-    c: char,
-    pos: Option<&rustybuzz::GlyphPosition>,
-) -> (Em, Em, Em) {
-    let ttf = font.ttf();
-    let x_origin = font.x_advance(glyph_id).unwrap_or(Em::one()) / 2.0;
-
-    if ttf.tables().vmtx.is_some() {
-        if let Some(pos) = pos {
-            // rustybuzz applied the vertical advance and the vertical origin.
-            return (
-                -font.to_em(pos.y_advance),
-                -font.to_em(pos.y_offset),
-                font.to_em(pos.x_offset),
-            );
-        }
-
-        let advance = font.y_advance(glyph_id).unwrap_or(Em::one());
-        let y_origin = ttf
-            .glyph_y_origin(GlyphId(glyph_id))
-            .map_or(Em::new(0.88), |y| font.to_em(y));
-        (advance, y_origin, -x_origin)
-    } else {
-        // Without vertical metrics, we assume the ideographic em box for CJK
-        // glyphs and the font's line height for others.
-        let upright = is_upright(c);
-        let advance = match upright {
-            true => Em::one(),
-            false => font.to_em(ttf.ascender() as i32 - ttf.descender() as i32),
-        };
-        let y_origin = match upright {
-            true => Em::new(0.88),
-            false => font.to_em(ttf.ascender()),
-        };
-        (advance, y_origin, -x_origin)
-    }
-}
-
 /// A rotation by 90° counter-clockwise in the y-down coordinate system of
 /// frames: `(x, y) -> (y, -x)`.
 fn rotate_ccw() -> Transform {
@@ -674,7 +627,7 @@ pub(super) fn glyph_ink(font: &FontInstance, glyph_id: u16) -> Option<(i16, i16,
 ///
 /// `along` is the offset of the glyph's origin below the top edge of the em
 /// box and `across` its offset to the right of the em box's left edge (both in
-/// em, as produced by [`vertical_metrics`]). The returned shift is `(across,
+/// em, as produced by [`super::vmetrics::metrics`]). The returned shift is `(across,
 /// along)`: towards the right of the page and down the line.
 ///
 /// The em box is one em wide and one em long. Its left edge sits half an em to
