@@ -595,6 +595,16 @@ abc#layout(size => {
 #set par(leading: 5pt)
 #underline[甲12乙]#overline[丙34丁]
 
+--- vertical-deco-evade paged ---
+// With `evade`, a decoration skips the parts where a glyph's ink crosses it,
+// just as in horizontal mode: The descenders of the sideways Latin word leave
+// gaps in the underline on the right of the column and in the overline on its
+// left.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK JP", lang: "ja", size: 10pt, writing-mode: "vertical-rl")
+#set par(leading: 5pt)
+#underline[甲 gjp 乙]#overline[丙 gjp 丁]
+
 --- vertical-rtl paged ---
 // Right-to-left scripts are typeset sideways, as if in a horizontal layout
 // (CSS `text-orientation: mixed`), and keep their bidi direction, so that

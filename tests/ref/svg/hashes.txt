@@ -2035,8 +2035,9 @@ c5f482504832e6fe6639ca6956fff0eb vertical-columns-inline
 e9ca7602fe46cb70c8f4ec45b6bef470 vertical-columns-inline-separator
 187b9d08df3a7f434146b6a67c3d2036 vertical-columns-separator
 81cb2dce99a195e2932bb9205581512b vertical-combine-upright
-97088d11f43b7a30030e2d7dea35a1f6 vertical-combined-decoration
-e8807790266bb506aadb91298dc2ed7a vertical-decoration
+058d8219c75d40503b75ea0bbc92c3de vertical-combined-decoration
+df2aedf99ea1a72014905b252a0e36b8 vertical-deco-evade
+0a7541082063c41064fdfafd63fb676d vertical-decoration
 859059f1568d96de2e5e743d187785ad vertical-inline-layout-block
 39ab75ea088f7552794cb0e2d926f032 vertical-inline-layout-line-start
 a8b2d0b8d54a46002f90774680316b14 vertical-inline-layout-mid
@@ -2054,7 +2055,7 @@ af1f3d42d7500a19b591a9c1881b9b80 vertical-korean-jamo
 ba092a3d46c668f397acdf08731d5a13 vertical-line-thickness
 794c28bd7a76b4cec91a47560f3a9d44 vertical-logical-props
 5d064fd3af645b35ff674584f318725c vertical-lr
-d482ae75bc036f765f80efbe60b5b294 vertical-lr-decoration
+1e10690efe56a84e26f3f9a90a7b0b87 vertical-lr-decoration
 8dc3962764fd33fb370bb8372d29a387 vertical-lr-mixed
 1d65066094508d6dff8536432177543c vertical-lr-sideways
 9a7240b271ed3a02cbdd30142a8b7b82 vertical-page-columns

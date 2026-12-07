@@ -25,7 +25,7 @@ use typst_library::text::{
 use typst_utils::SliceExt;
 use unicode_bidi::BidiClass;
 
-use super::deco::decorate_vertical;
+use super::deco::{Placement, decorate_vertical};
 use super::shaping::{CjkPunctStyle, ShapedGlyph, ShapedText};
 use super::SpanMapper;
 use crate::flow::{flip_y_transform, mirror_transform};
@@ -496,7 +496,14 @@ pub(super) fn build_vertical(
                 let half = size / 2.0;
                 for deco in &decos {
                     decorate_vertical(
-                        &mut frame, deco, &item, em, offset, axis - half, axis + half,
+                        &mut frame,
+                        deco,
+                        &item,
+                        em,
+                        offset,
+                        axis - half,
+                        axis + half,
+                        Placement::Opaque,
                     );
                 }
             }
@@ -531,7 +538,14 @@ pub(super) fn build_vertical(
                 let half = item.size / 2.0;
                 for deco in &decos {
                     decorate_vertical(
-                        &mut frame, deco, &item, width, offset, axis - half, axis + half,
+                        &mut frame,
+                        deco,
+                        &item,
+                        width,
+                        offset,
+                        axis - half,
+                        axis + half,
+                        Placement::Sideways(pos),
                     );
                 }
             }
@@ -555,7 +569,14 @@ pub(super) fn build_vertical(
                 let half = item.size / 2.0;
                 for deco in &decos {
                     decorate_vertical(
-                        &mut frame, deco, &item, length, offset, axis - half, axis + half,
+                        &mut frame,
+                        deco,
+                        &item,
+                        length,
+                        offset,
+                        axis - half,
+                        axis + half,
+                        Placement::Upright { pen, offset, baseline },
                     );
                 }
             }
