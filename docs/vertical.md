@@ -28,6 +28,7 @@
 | `vertical-lr` | 蒙古文、满文、八思巴文用的书写模式：行自上而下、列自左向右。页面变换是沿主对角线的**镜像**（`(x, y) -> (y, x)`）而不是旋转，所以正立段用镜像组、侧排段与行内非文本项用 `flip_y` 补偿；装饰线随镜像换边（`underline` 在列的**左**侧、`overline` 在**右**侧）；`binding` 默认 `left` |
 | 縦中横 | `text(combine-upright: "digits" | "all")` + `combine-upright-max`（默认 3）：2–3 个半角字符横排塞进一格（CLReq 2.1.3），更长的串保持侧排；小数点与千分位算进同一串（`3.14` 不会被拆成 `3` + `14`） |
 | 整字网格 | `text(punct-adjust: "grid")`：标点保持整格，且所有 CJK 字符不被两端对齐拉伸或压缩，每个字恰好占一格 |
+| 韩语 | 竖排下按 klreq 处理断行（`text(word-break: "normal" | "keep-all")`）、标点附着、1em 字框、符号替代与字间对齐，详见 §9 |
 | HTML 导出 | 竖排下直接报错（PDF / PNG / SVG 正常） |
 
 用户态的縦中横、ルビ、书籍模板见宏包
@@ -58,12 +59,14 @@ v = 块的推进方向      →   −X（向左）
 
 | 文件 | 改动 |
 |---|---|
-| `crates/typst-library/src/text/mod.rs` | 新增 `writing-mode`（`horizontal-tb` / `vertical-rl` / `vertical-lr`）、`kinsoku`（`push-out` / `push-in`）、`hanging-punctuation`；`dir` 只保留 `ltr` / `rtl`，竖向值报错并提示改用 `writing-mode`；`combine-upright` / `combine-upright-max`（縦中横） |
+| `crates/typst-library/src/text/mod.rs` | 新增 `writing-mode`（`horizontal-tb` / `vertical-rl` / `vertical-lr`）、`kinsoku`（`push-out` / `push-in`）、`hanging-punctuation`、`word-break`（`normal` / `keep-all`）；`dir` 只保留 `ltr` / `rtl`，竖向值报错并提示改用 `writing-mode`；`combine-upright` / `combine-upright-max`（縦中横） |
 | `crates/typst-layout/src/inline/vertical.rs`（新） | 朝向判定、竖排度量、竖排成帧、装饰线、基线位移、竖排字形回退判定；`vertical-lr` 下正立段用镜像组、侧排段用 `flip_y`；`orientations` 标出 `combine-upright` 合并的半角字符段，成帧时横向整形、正立放进一格（必要时缩放） |
-| `crates/typst-layout/src/inline/shaping.rs` | `ShapedText` 加 `sideways` 字段与 `is_vertical()`；按朝向切分 run；自上而下整形；缺 `vert` 时把需要旋转的字符改判为侧排；约物类别 `punct_class` 与 `apply_spacing`（行中可调性来自三值表）；`punct-adjust: grid` 下所有 CJK 字符锁定为一格 |
+| `crates/typst-layout/src/inline/shaping.rs` | `ShapedText` 加 `sideways` 字段与 `is_vertical()`；按朝向切分 run；自上而下整形；缺 `vert` 时把需要旋转的字符改判为侧排；约物类别 `punct_class` 与 `apply_spacing`（行中可调性来自三值表）；`punct-adjust: grid` 下所有 CJK 字符锁定为一格；`ShapingContext` 记下语言，竖排韩语在整形前替换标点（`shape_segment`）并在 `calculate_adjustability` 里应用 1em 字框与字间加宽禁止 |
 | `crates/typst-layout/src/inline/punct.rs`（新） | 约物三值表：`Spacing { min, desired, max }` × `Position { Start, Mid, End }` × 类别（墨迹在左 / 右 / 中）；行中可压到半格，行首行末裁掉无墨迹的半格，`push-in` 时可再压到零 |
+| `crates/typst-layout/src/inline/korean.rs`（新） | klreq 标点分类（cl1–cl14）、行首禁则、标点附着、字间加宽禁止的边界、竖排符号替代（带「替换后偏移 → 原文偏移」映射） |
+| `crates/typst-layout/src/inline/linebreak.rs` | `breakpoints()` 里按 klreq 7.1 / CSS WG #14627 过滤韩语断点；`keep-all` 抑制字形单元之间的隐式断点；新增 `text_lang_at` / `word_break_at` |
 | `crates/typst-layout/src/inline/deco.rs` | 新增 `decorate_vertical`：按行的 em 盒画装饰线（underline / overline 在 block 轴起点 / 终点一侧，strike 穿轴；落在列的哪一侧由页面变换决定） |
-| `crates/typst-layout/src/inline/mod.rs` | `Config.vertical` / `Config.lr` / `Config.kinsoku` |
+| `crates/typst-layout/src/inline/mod.rs` | `Config.vertical` / `Config.lr` / `Config.kinsoku` / `Config.word_break` |
 | `crates/typst-layout/src/inline/line.rs` | 行内盒在竖排下居中于列轴；行首不再把竖排原点偏移当作 CJK–拉丁间距；`vertical-lr` 下非文本行内项 `flip_y`；行首 / 行末按三值表裁剪约物；`hanging-punctuation` 时行末全角标点不裁剪、其宽度不计入行宽 |
 | `crates/typst-layout/src/flow/mod.rs` | `Config.vertical`；`ColumnConfig` 增加 `extent`（竖排下段沿 block 轴切分）；横竖混排：线程局部标记（周围书写模式）+ `Coordinates`（转置区域、排完用 `to_page` / `from_page` 变回来）；`mirror` / `flip_y` |
 | `crates/typst-layout/src/flow/block.rs` | 带原生 `layout` 的块（`MultiLayouter`）按自身书写模式转置；`SingleLayouter`（形状 / 图片 / 变换）留在周围坐标系 |
@@ -71,7 +74,7 @@ v = 块的推进方向      →   −X（向左）
 | `crates/typst-layout/src/pages/run.rs` | 区域转置 + `to_page`（`vertical-rl` 旋转、`vertical-lr` 镜像）；页眉页脚强制横排并在**页面坐标系**里排版；页级分栏与 `columns()` 走同一套 block 轴分栏（支持 `balanced` / `separator`） |
 | `crates/typst-html/src/document.rs` | 竖排下拒绝 HTML 导出 |
 | `tests/suite/layout/inline/linebreak.rs` | `kinsoku: "push-in"` 时简单断行器允许把行压到可调宽度（追込み） |
-| `tests/suite/layout/inline/vertical.typ`（新） | 28 个竖排测试 |
+| `tests/suite/layout/inline/vertical.typ`（新） | 55 个竖排测试 |
 | `tests/src/run.rs` | 测试框架：Windows 无符号链接权限时退化为复制（与竖排无关，可单独上游） |
 | `tools/vo-intersect.py` | 由 UCD `VerticalOrientation.txt` 生成 `is_rotated_upright` 的字符表 |
 
@@ -100,6 +103,7 @@ v = 块的推进方向      →   −X（向左）
 - 书写模式与周围不同的片段只拿到**单个区域**（周围各区域共用行内方向的长度，转置后无法表达），因此不能跨区域断行。
 - 行取り（标题占 N 行）仍在宏包层（`ja-heading`）：内核没有 `block(lines:)` 原语。
 - 合并的縦中横段不画装饰线。
+- 韩语的限制见 §9。
 
 ## 7. 竖排标点：位置与宽度策略
 
@@ -155,6 +159,33 @@ RFC #5908 主张逻辑 API 先行。本分支提供第一批：
 
 `block` / `box` 的 `width` / `height` 在转置坐标系里本来就已经是逻辑的（`width` 沿行、`height` 跨行），逻辑名只是把它们显式写出来；`page` 的尺寸是物理的，所以 `inline-size` / `block-size` 会按书写模式互换。
 
+## 9. 韩语（klreq）
+
+依据 W3C《Requirements for Korean Text Layout》（klreq，2025-08-18 版）与 CSS WG
+issue #14627（`word-break: keep-all` 不足以给出正确的韩语断行）。
+
+| 事项 | 规则 | 来源 |
+|---|---|---|
+| 断行单位 | `text(word-break: "normal")`（默认）= 글자 단위：任意两个韩文音节 / 汉字之间可断；`"keep-all"` = 어절 단위：只在空格与标点处断 | klreq 7.1.1、CSS Text 3 §5.2 |
+| 禁则 | 行首禁则：闭括号（cl2）、连字符（cl5）、`？！`（cl6）、中点（cl7）、句读点（cl8–9）、叠字符（cl11）、长音符（cl12）；行尾禁则：开括号（cl1）。UAX #14 默认已覆盖大部分，内核补上破折号、中点、叠字符 | klreq 7.1.2 / 7.1.3 |
+| 标点附着 | 闭括号 / 后置符号 / 不可分符号 / 斜杠之后、开括号之前，不与相邻的韩文或汉字拆开：`표(일반석)는`、`“안녕하세요”라고`、`『토지』를`、`50%가`、`글쎄…라고`、`서울/부산행`；宽逗号 / 句号 / 冒号 / 分号之后仍可断 | CSS WG #14627 |
+| 标点字框 | 全角标点保持 1em 字框（`grid_locked`），不做断行与两端对齐的压缩；开括号字面在字框下端、闭括号在上端、句读点在上端（由字体 `vert` 字形与内核的位置校正共同保证） | klreq 4.1.2 |
+| 符号替代 | 竖排用 `、`(U+3001) `。`(U+3002) 与 `「」『』`，横排用 `,` `.` 与 `‘’“”`。在整形前替换，替换后的字符因此走字体的 `vert`；文本层仍保留原字符（复制粘贴得到原文） | klreq 6.1.2 / 6.1.3 |
+| 字间对齐 | 行调整时不在开 / 闭括号、句读点、中点、`？！`、连字符、全角空格前后加宽，也不在破折号 / 省略号连用、数字之间、数字与前后缀符号之间加宽 | klreq 7.2.2、7.1.4 |
+
+适用范围：韩语专属规则（禁则、标点附着、1em 字框、符号替代、字间对齐）只在**竖排**下
+生效；横排韩语只有显式设置 `word-break: "keep-all"` 时才应用断行规则（保持「横排路径
+零行为变化」）。`keep-all` 对所有语言都抑制字形单元之间的隐式断点（CSS 语义），
+不影响 `text(hyphenate:)`。
+
+限制：
+
+- 符号替代只作用于跟在韩文 / 汉字 / 标点之后的句读点与引号；拉丁短语内部的 `,` `.`
+  与撇号（`don’t`）保持原样；小数点与千分位（`3.14`、`1,234`）不替换；侧排（旋转）
+  run 内的半角 `,` `.` 不替换。
+- 「基字与上 / 下标之间不加宽」（klreq 7.1.4）未实现：上 / 下标是独立的整形 run，
+  跨 run 的边界加宽没有处理。
+
 ## 5. 测试
 
 ```bash
@@ -162,11 +193,12 @@ cargo test --release -p typst-tests --test tests -- -p tests/suite/layout/inline
 cargo test --release -p typst-tests --test tests -- --no-report     # 全量回归
 ```
 
-全量 3969 项集成测试通过（横排路径零行为变化）；竖排测试 29 项（基础、标点、
+全量 3975 项集成测试通过（横排路径零行为变化）；竖排测试 55 项（基础、标点、
 跨回退边界的连续标点、侧排、页级分栏、`columns()`、`columns()` 分隔线、行内盒、
 装饰线、基线位移、竖排字形回退、竖排 Presentation Form、韩文、NFD 韩文、单字符、
 越南语、`dir` 竖向报错、逻辑属性、横竖混排两个方向、表格转置、页面逻辑尺寸、
-`vertical-lr` 的基础 / 侧排 / 装饰线 / 横竖混排、契丹小字断行、禁则推入与悬挂、縦中横）。
+`vertical-lr` 的基础 / 侧排 / 装饰线 / 横竖混排、契丹小字断行、禁则推入与悬挂、縦中横、
+韩语的符号替代 / 断行 / `keep-all` / 1em 字框 / 字间对齐、横排韩语不变）。
 
 ## 6. 与上游同步
 

@@ -10,11 +10,12 @@ use icu_segmenter::{LineSegmenter, LineSegmenterBorrowed};
 use typst_library::engine::Engine;
 use typst_library::layout::{Abs, Em};
 use typst_library::model::Linebreaks;
-use typst_library::text::{Lang, TextElem, is_default_ignorable};
+use typst_library::text::{Lang, TextElem, WordBreak, is_default_ignorable};
 use typst_syntax::link_prefix;
 use typst_utils::Scalar;
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::korean;
 use super::*;
 
 /// The cost of a line or inline layout.
@@ -58,7 +59,7 @@ static CJ_SEGMENTER: LazyLock<LineSegmenter> = LazyLock::new(|| {
 });
 
 /// The Unicode line break properties for each code point.
-const LINEBREAK_DATA: CodePointMapDataBorrowed<LineBreak> =
+pub(super) const LINEBREAK_DATA: CodePointMapDataBorrowed<LineBreak> =
     CodePointMapDataBorrowed::new();
 
 /// A line break opportunity.
@@ -787,6 +788,14 @@ fn breakpoints(p: &Preparation, mut f: impl FnMut(usize, Breakpoint)) {
             }
         };
 
+        // Korean line breaking rules (klreq 7.1, CSS WG issue #14627).
+        if breakpoint == Breakpoint::Normal
+            && let Some(next) = text[point..].chars().next()
+            && korean_break_forbidden(p, point - c.len_utf8(), point, c, next)
+        {
+            continue;
+        }
+
         // Hyphenate between the last and current breakpoint.
         if hyphenate && last < point {
             for segment in text[last..point].split_word_bounds() {
@@ -936,6 +945,83 @@ fn hyphenate_at(p: &Preparation, offset: usize) -> bool {
             None => false,
         }
     })
+}
+
+/// The text language at the given offset.
+fn text_lang_at(p: &Preparation, offset: usize) -> Option<Lang> {
+    if let Some(lang) = p.config.lang {
+        return Some(lang);
+    }
+
+    let (_, item) = p.get(offset);
+    Some(item.text()?.styles.get(TextElem::lang))
+}
+
+/// The `word-break` setting at the given offset.
+fn word_break_at(p: &Preparation, offset: usize) -> WordBreak {
+    if let Some(word_break) = p.config.word_break {
+        return word_break;
+    }
+
+    let (_, item) = p.get(offset);
+    item.text()
+        .map_or(WordBreak::Normal, |text| text.styles.get(TextElem::word_break))
+}
+
+/// Whether a line break between `prev` (which starts at `prev_start`) and
+/// `next` (which starts at `point`) is forbidden.
+///
+/// Korean may break between any two Hangul syllables or Hanja (글자 단위) or
+/// only at word boundaries (어절 단위, `text.word-break: "keep-all"`). In both
+/// cases, punctuation and symbols must not be split off from the word they
+/// belong to (klreq 7.1.2–7.1.4, CSS WG issue #14627).
+///
+/// The Korean rules are applied in vertical writing mode and, for horizontal
+/// text, only when word-based breaking is requested explicitly, so that
+/// horizontal Korean text keeps its previous behavior.
+fn korean_break_forbidden(
+    p: &Preparation,
+    prev_start: usize,
+    point: usize,
+    prev: char,
+    next: char,
+) -> bool {
+    let keep_all = word_break_at(p, point) == WordBreak::KeepAll;
+
+    // `word-break: keep-all` suppresses the implicit opportunities between
+    // typographic letter units, for any language.
+    if keep_all && korean::is_letter_unit(prev) && korean::is_letter_unit(next) {
+        return true;
+    }
+
+    if !keep_all && !p.config.vertical {
+        return false;
+    }
+
+    if text_lang_at(p, prev_start) != Some(Lang::KOREAN)
+        && text_lang_at(p, point) != Some(Lang::KOREAN)
+    {
+        return false;
+    }
+
+    // klreq 7.1.2: These characters may not start a line.
+    if korean::no_line_start(next) {
+        return true;
+    }
+
+    // klreq 7.1.3: Opening parentheses may not end a line. The default rules
+    // only cover letters and numbers before an opening parenthesis (LB30), not
+    // Hangul, so a break before one is forbidden as well: `표(일반석)는`.
+    if matches!(LINEBREAK_DATA.get(prev), LineBreak::OpenPunctuation)
+        || (korean::is_letter(prev)
+            && matches!(LINEBREAK_DATA.get(next), LineBreak::OpenPunctuation))
+    {
+        return true;
+    }
+
+    // Punctuation and symbols stay attached to the Hangul or Hanja that
+    // follows them.
+    korean::is_letter(next) && korean::attached_to_next(prev)
 }
 
 /// The text language at the given offset.

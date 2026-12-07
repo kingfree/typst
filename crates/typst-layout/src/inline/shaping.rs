@@ -22,6 +22,7 @@ use typst_utils::{Numeric, SliceExt};
 use unicode_bidi::{BidiInfo, Level as BidiLevel};
 use unicode_script::{Script, UnicodeScript};
 
+use super::korean;
 use super::punct::{self, Class, Side, Spacing};
 use super::vertical::{self, Orientation, vertical_metrics};
 use super::{Item, Range, SpanMapper, decorate};
@@ -1045,6 +1046,7 @@ fn shape<'a>(
         dir,
         sideways: sideways || combined,
         combined,
+        lang,
         punct_style: cjk_punct_style(lang, region),
         shift_settings,
     };
@@ -1092,6 +1094,8 @@ struct ShapingContext<'a> {
     sideways: bool,
     /// Whether the text is combined into a single em box (縦中横).
     combined: bool,
+    /// The text language.
+    lang: Lang,
     /// The CJK punctuation style of the text's language and region.
     punct_style: CjkPunctStyle,
     shift_settings: Option<ShiftSettings>,
@@ -1225,18 +1229,37 @@ fn shape_segment<'a>(
         return;
     };
 
+    // Whether the glyphs are set upright in vertical writing mode.
+    let upright = ctx.styles.get(TextElem::writing_mode).is_vertical()
+        && !ctx.sideways;
+
+    // Korean vertical writing uses other punctuation marks than horizontal
+    // writing (klreq 6.1.2, 6.1.3). They are substituted before shaping, so
+    // that the font's vertical alternates apply to them. The text itself keeps
+    // the original characters, which the glyphs' ranges refer to.
+    let substituted = if ctx.lang == Lang::KOREAN
+        && ctx.styles.get(TextElem::writing_mode).is_vertical()
+        && !ctx.combined
+    {
+        korean::substitute(text, &font, ctx.sideways)
+    } else {
+        None
+    };
+    let shaped_text = substituted.as_ref().map_or(text, |s| s.text());
+    let source = |offset: usize| match &substituted {
+        Some(substituted) => substituted.map(offset),
+        None => offset,
+    };
+
     // Fill the buffer with our text.
     let mut buffer = UnicodeBuffer::new();
-    buffer.push_str(text);
+    buffer.push_str(shaped_text);
     buffer.set_language(language(ctx.styles));
     if let Some(script) = ctx.styles.get(TextElem::script).custom().and_then(|script| {
         rustybuzz::Script::from_iso15924_tag(Tag::from_bytes(script.as_bytes()))
     }) {
         buffer.set_script(script);
     }
-    // Whether the glyphs are set upright in vertical writing mode.
-    let upright = ctx.styles.get(TextElem::writing_mode).is_vertical()
-        && !ctx.sideways;
 
     buffer.set_direction(if upright {
         rustybuzz::Direction::TopToBottom
@@ -1304,8 +1327,11 @@ fn shape_segment<'a>(
         let info = &infos[i];
         let cluster = info.cluster as usize;
 
+        // The offset of the cluster in the original text.
+        let offset = source(cluster);
+
         // Add the glyph to the shaped output.
-        if info.glyph_id != 0 && is_covered(cluster) {
+        if info.glyph_id != 0 && is_covered(offset) {
             // Assume we have the following sequence of (glyph_id, cluster):
             // [(120, 0), (80, 0), (3, 3), (755, 4), (69, 4), (424, 13),
             //  (63, 13), (193, 25), (80, 25), (3, 31)
@@ -1320,7 +1346,7 @@ fn shape_segment<'a>(
             // scenarios.
 
             // The start of the glyph's text range.
-            let start = base + cluster;
+            let start = base + offset;
 
             // Determine the end of the glyph's text range.
             let mut k = i;
@@ -1337,13 +1363,13 @@ fn shape_segment<'a>(
 
                 // If the cluster doesn't match anymore, we've reached the end.
                 if next_info.cluster != info.cluster {
-                    break base + next_info.cluster as usize;
+                    break base + source(next_info.cluster as usize);
                 }
 
                 k = next;
             };
 
-            let c = text[cluster..].chars().next().unwrap();
+            let c = shaped_text[cluster..].chars().next().unwrap();
             let script = c.script();
             let (x_advance, mut x_offset, mut y_offset) = if upright {
                 vertical_metrics(&font, info.glyph_id as u16, c, Some(&pos[i]))
@@ -1421,7 +1447,7 @@ fn shape_segment<'a>(
             // First, search for the end of the tofu sequence.
             let k = i;
             while infos.get(i + 1).is_some_and(|info| {
-                info.glyph_id == 0 || !is_covered(info.cluster as usize)
+                info.glyph_id == 0 || !is_covered(source(info.cluster as usize))
             }) {
                 i += 1;
             }
@@ -1445,10 +1471,10 @@ fn shape_segment<'a>(
             // Glyphs:   E   C   _   _   A
             // Clusters: 8   6   4   2   0
             //                  k=2 i=3
-            let start = infos[if ltr { k } else { i }].cluster as usize;
+            let start = source(infos[if ltr { k } else { i }].cluster as usize);
             let end = if ltr { i.checked_add(1) } else { k.checked_sub(1) }
                 .and_then(|last| infos.get(last))
-                .map_or(text.len(), |info| info.cluster as usize);
+                .map_or(text.len(), |info| source(info.cluster as usize));
 
             // Trim half-baked cluster.
             let remove = base + start..base + end;
@@ -1708,6 +1734,51 @@ fn ink_extent(glyph: &ShapedGlyph) -> Option<(Em, Em)> {
     Some((-font.to_em(y_max), -font.to_em(y_min)))
 }
 
+/// Applies the Korean rules for vertical writing to the shaped glyphs.
+///
+/// Fullwidth punctuation keeps its full em box: Its letter face sits at a
+/// standardized position within the character frame and the rest of the frame
+/// is a user-controlled area, so it is not compressed automatically (klreq
+/// 4.1.2). When a line is adjusted, the inter-character width is not widened
+/// at the contexts that klreq 7.2.2 lists, so that characters and symbols that
+/// belong together stay grouped.
+fn apply_korean_vertical_rules(ctx: &mut ShapingContext, adjust: PunctAdjust) {
+    // With `punct-adjust: half`, the user explicitly asks for half-width
+    // punctuation.
+    if !matches!(adjust, PunctAdjust::Half) {
+        for glyph in ctx.glyphs.iter_mut() {
+            if glyph.is_cjk_punctuation() {
+                glyph.adjustability = Adjustability::default();
+                glyph.grid_locked = true;
+            }
+        }
+    }
+
+    // The boundaries at which the inter-character width may not be widened.
+    // Glyphs of the same cluster always stay together.
+    let forbidden: Vec<bool> = (1..ctx.glyphs.len())
+        .map(|i| {
+            let before = &ctx.glyphs[i - 1];
+            let after = &ctx.glyphs[i];
+            before.range.start != after.range.start
+                && korean::no_widen_between(before.c, after.c)
+        })
+        .collect();
+
+    for (i, &forbidden) in forbidden.iter().enumerate() {
+        if !forbidden {
+            continue;
+        }
+
+        // Justification widens the gap after a glyph (and, through the
+        // adjustability, before the next one).
+        let (before, after) = ctx.glyphs.split_at_mut(i + 1);
+        before[i].is_justifiable = false;
+        before[i].adjustability.stretchability.1 = Em::zero();
+        after[0].adjustability.stretchability.0 = Em::zero();
+    }
+}
+
 fn calculate_adjustability(ctx: &mut ShapingContext) {
     let style = ctx.punct_style;
     let limits = ctx.styles.get(ParElem::justification_limits);
@@ -1722,6 +1793,14 @@ fn calculate_adjustability(ctx: &mut ShapingContext) {
 
         glyph.adjustability =
             glyph.base_adjustability(style, &limits, stretchable, adjust);
+    }
+
+    // Korean vertical writing: Fullwidth punctuation keeps its em box and the
+    // inter-character width is not widened where characters and symbols belong
+    // together (klreq 4.1.2, 7.2.2).
+    if ctx.lang == Lang::KOREAN && ctx.styles.get(TextElem::writing_mode).is_vertical()
+    {
+        apply_korean_vertical_rules(ctx, adjust);
     }
 
     // With `text.punct-adjust: solid`, fullwidth punctuation is never

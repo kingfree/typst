@@ -113,18 +113,21 @@ x#super[2]とx#sub[2]
 --- vertical-korean paged ---
 // Korean: Hangul and Hanja are upright, CJK brackets use the font's vertical
 // forms, Latin words are sideways. Fullwidth punctuation keeps its natural
-// width (Korean has no CJK punctuation compression rules).
+// width (Korean has no CJK punctuation compression rules) and the halfwidth
+// marks are substituted by the ideographic ones (klreq 6.1.3).
 #set page(width: 100pt, height: 100pt, margin: 10pt)
 #set text(font: "Noto Serif CJK KR", lang: "ko", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt, justify: true)
 한국어 문장입니다. 「인용」과 (괄호), 1905년.
 
 --- vertical-korean-jamo paged ---
-// Conjoining jamo (NFD Hangul) are upright and composed by the shaper.
+// Conjoining jamo (NFD Hangul) are upright and composed by the shaper. The
+// string is a code expression, so that the text does not contain the quotation
+// marks of the markup, which Korean vertical writing substitutes (klreq 6.1.3).
 #set page(width: 100pt, height: 100pt, margin: 10pt)
 #set text(font: "Noto Serif CJK KR", lang: "ko", size: 10pt, writing-mode: "vertical-rl")
 #set par(leading: 5pt)
-"\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}"
+#"\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}"
 
 --- vertical-single-char paged ---
 // A single Latin letter or digit at the end of a text element is upright, just
@@ -500,4 +503,101 @@ abc#layout(size => {
   assert.eq(size.width, 80pt)
   box(width: size.width, height: 2pt, fill: red)
 })def
+
+--- vertical-korean-substitution paged ---
+// Korean vertical writing uses the ideographic comma and full stop and the
+// corner brackets (klreq 6.1.2, 6.1.3). The halfwidth marks and the curly
+// quotation marks are substituted before shaping, so that the font's vertical
+// forms apply to them.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK KR", lang: "ko", size: 10pt, writing-mode: "vertical-rl")
+#set par(leading: 0pt)
+#context {
+  // Every substituted mark takes one em box.
+  assert.eq(measure[서울,부산].width, 50pt)
+  assert.eq(measure[“안녕”].width, 40pt)
+  assert.eq(measure[‘인용’].width, 40pt)
+  // Decimal points and thousands separators are not sentence punctuation.
+  assert(measure[3.14].width < 25pt)
+}
+서울, 부산. “안녕” ‘인용’ 3.14
+
+--- vertical-korean-linebreak paged ---
+// Korean may break between any two Hangul syllables, but punctuation and
+// symbols stay attached to the word they belong to (klreq 7.1.2–7.1.4, CSS WG
+// issue #14627). The lines are 2.2em long, so two characters fit.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK KR", lang: "ko", size: 10pt, writing-mode: "vertical-rl")
+#set par(leading: 0pt)
+#context {
+  let lines(s) = measure(block(inline-size: 2.2em)[#s]).height
+  // 표(일반석)는: No break before `(` and none after `)`.
+  assert.eq(lines[표(일반석)는], 30pt)
+  // 50%가: No break between `%` and `가`.
+  assert.eq(lines[50%가], 10pt)
+  // 글쎄…라고: No break after the ellipsis.
+  assert.eq(lines[글쎄…라고], 30pt)
+  // 서울/부산행: No break after the slash.
+  assert.eq(lines[서울/부산행], 30pt)
+  // 『토지』를: No break after the closing bracket.
+  assert.eq(lines[『토지』를], 20pt)
+}
+표(일반석)는 50%가 글쎄…라고 서울/부산행 『토지』를
+
+--- vertical-korean-keep-all paged ---
+// With `text.word-break: "keep-all"`, Korean is broken at word boundaries only
+// (어절 단위, klreq 7.1.1).
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK KR", lang: "ko", size: 10pt, writing-mode: "vertical-rl")
+#set par(leading: 0pt)
+#context {
+  let lines(s, wb) = measure(block(inline-size: 2.2em)[#set text(word-break: wb);#s]).height
+  // 한글한글 한글한글: Only the space is a break opportunity.
+  assert.eq(lines([한글한글 한글한글], "keep-all"), 20pt)
+  assert.eq(lines([한글한글 한글한글], "normal"), 40pt)
+  // 한글이란: No break within the word.
+  assert.eq(lines([한글이란], "keep-all"), 10pt)
+}
+한글한글 한글한글
+
+--- vertical-korean-punct-box paged ---
+// Korean fullwidth punctuation keeps its full em box: it is neither compressed
+// by the line breaker nor by justification (klreq 4.1.2). With
+// `punct-adjust: half`, the user asks for half-width punctuation explicitly.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK KR", lang: "ko", size: 10pt, writing-mode: "vertical-rl")
+#set par(leading: 0pt, justify: true)
+#context {
+  let lines(s, adj) = measure(block(inline-size: 7.6em)[#set text(punct-adjust: adj);#s]).height
+  // Eight glyphs take 8em; only with half-width punctuation do they fit into
+  // the 7.6em long line.
+  assert.eq(lines([가나다라마바，아], "auto"), 20pt)
+  assert.eq(lines([가나다라마바，아], "half"), 10pt)
+}
+가나다라마바，아
+
+--- vertical-korean-justification paged ---
+// When a Korean line is adjusted, the inter-character width is not widened
+// before and after brackets, marks, middle dots, dividing punctuation, hyphens
+// and fullwidth spaces (klreq 7.2.2), so that characters and symbols that
+// belong together stay grouped. Here only the space is stretched.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK KR", lang: "ko", size: 10pt, writing-mode: "vertical-rl")
+#set par(leading: 0pt, justify: true)
+#block(inline-size: 9em)[가「나」다 라·마#linebreak(justify: true)]
+
+--- korean-horizontal-unchanged paged ---
+// Horizontal Korean text is unaffected: The punctuation marks are not
+// substituted and the line breaking rules of the vertical mode do not apply.
+#set page(width: 100pt, height: 100pt, margin: 10pt)
+#set text(font: "Noto Serif CJK KR", lang: "ko", size: 10pt)
+#set par(leading: 0pt)
+#context {
+  // The halfwidth comma keeps its width.
+  assert(measure[서울,부산].width < 45pt)
+  // `50%가` may still be broken between `%` and `가`.
+  let one = measure[가].height
+  assert.eq(measure(block(width: 2.2em)[50%가]).height, 2 * one)
+}
+서울, 부산. “안녕”
 

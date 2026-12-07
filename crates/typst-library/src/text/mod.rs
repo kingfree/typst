@@ -653,6 +653,20 @@ pub struct TextElem {
     #[ghost]
     pub hyphenate: Smart<bool>,
 
+    /// How lines may be broken within words (CSS `word-break`).
+    ///
+    /// - `{normal}`: Breaking is allowed between typographic letter units. For
+    ///   Korean, this means that a line may be broken between any two Hangul
+    ///   syllables or Hanja (글자 단위). This is the default.
+    /// - `{keep-all}`: Breaking is forbidden within words, so that lines are
+    ///   only broken at spaces and punctuation. For Korean, this is word-based
+    ///   breaking (어절 단위, klreq 7.1.1).
+    ///
+    /// This does not affect hyphenation, which is controlled separately by
+    /// @text.hyphenate.
+    #[ghost]
+    pub word_break: WordBreak,
+
     /// The "cost" of various choices when laying out text. A higher cost means
     /// the layout engine will make the choice less often. Costs are specified
     /// as a ratio of the default cost, so `{50%}` will make text layout twice
@@ -1425,6 +1439,34 @@ cast! {
         "push-out" => Self::PushOut,
         "push-in" => Self::PushIn,
         _ => bail!("kinsoku must be \"push-out\" or \"push-in\""),
+    },
+}
+
+/// How lines may be broken within words (CSS `word-break`).
+#[derive(Debug, Default, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum WordBreak {
+    /// Breaking is allowed between typographic letter units. For Korean, this
+    /// means that a line may be broken between any two Hangul syllables or
+    /// Hanja (글자 단위).
+    #[default]
+    Normal,
+    /// Breaking is forbidden within words: Implicit opportunities between
+    /// typographic letter units are suppressed, so that lines are only broken
+    /// at spaces and punctuation. For Korean, this is word-based breaking
+    /// (어절 단위).
+    KeepAll,
+}
+
+cast! {
+    WordBreak,
+    self => match self {
+        Self::Normal => "normal".into_value(),
+        Self::KeepAll => "keep-all".into_value(),
+    },
+    v: Str => match v.as_str() {
+        "normal" => Self::Normal,
+        "keep-all" => Self::KeepAll,
+        _ => bail!("word-break must be \"normal\" or \"keep-all\""),
     },
 }
 

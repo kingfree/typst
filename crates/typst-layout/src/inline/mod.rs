@@ -3,6 +3,7 @@ mod box_;
 mod collect;
 mod deco;
 mod finalize;
+mod korean;
 mod line;
 mod linebreak;
 mod prepare;
@@ -31,7 +32,7 @@ use typst_library::model::{
     ListElem, ParElem, ParLine, ParLineMarker, TermsElem,
 };
 use typst_library::routines::{Arenas, Pair, RealizationKind};
-use typst_library::text::{Costs, Kinsoku, Lang, TextElem, WritingMode};
+use typst_library::text::{Costs, Kinsoku, Lang, TextElem, WordBreak, WritingMode};
 use typst_library::{Library, World};
 use typst_utils::{LazyHash, Numeric, Protected, SliceExt};
 
@@ -368,6 +369,7 @@ fn configuration(
         kinsoku: shared.get(TextElem::kinsoku),
         hyphenate: shared_get(children, shared, |s| s.get(TextElem::hyphenate))
             .map(|uniform| uniform.unwrap_or(justify)),
+        word_break: shared_get(children, shared, |s| s.get(TextElem::word_break)),
         lang: shared_get(children, shared, |s| s.get(TextElem::lang)),
         fallback: shared.get(TextElem::fallback),
         cjk_latin_spacing: shared.get(TextElem::cjk_latin_spacing).is_auto(),
@@ -430,6 +432,9 @@ struct Config {
     /// A uniform hyphenation setting (only `Some(_)` if it's the same for all
     /// children, otherwise `None`).
     hyphenate: Option<bool>,
+    /// A uniform `word-break` setting (only `Some(_)` if it's the same for all
+    /// children, otherwise `None`).
+    word_break: Option<WordBreak>,
     /// The text language (only `Some(_)` if it's the same for all
     /// children, otherwise `None`).
     lang: Option<Lang>,

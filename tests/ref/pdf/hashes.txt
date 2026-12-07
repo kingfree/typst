@@ -965,6 +965,7 @@ b168604ecb5350e867adf55ba72b71eb justify-whitespace-adjustment
 040235abc52261731af7843b6b5ebce6 justify-without-justifiables
 130b8997718ec2325c642c7404e2660b kinsoku-hanging-punctuation
 f1093956d6918354fd70d217caaf24b4 kinsoku-push-in
+454f65752cfdfbb4a6d6f37ad3becf82 korean-horizontal-unchanged
 ba64292813e0d587d3af18573516be97 label-after-expression
 0d31df79aabe0eaf713d476635c2a562 label-after-parbreak
 ad0f5df544366cf4a48b7489185ef089 label-dynamic-show-set
@@ -2050,8 +2051,13 @@ f990afbad97f3619e4fa4d6e4964a0b1 vertical-inline-layout-mid
 f514507ae0b03e1d5cb99893fea63bd9 vertical-inline-layout-new-line
 def9dacc0fc2fe72b8d82fb8b4648260 vertical-jis-line-end
 598348114feb51de11300e036dbcfc0a vertical-khitan
-5eddc06c9f9cec2f69a148882b37df56 vertical-korean
-f00d2cdc2f93ab802ab4190dd11e4ce7 vertical-korean-jamo
+f485284e6d6f7baccf242694baf8cc2f vertical-korean
+ddfacb932730c8e2b36034f094c66207 vertical-korean-jamo
+435c5b24aa5b36e0a8184ef64af16218 vertical-korean-justification
+590ac0b8ac68f0f035731b923346ac6d vertical-korean-keep-all
+ee96fb740b6f62299fb24987f58bb073 vertical-korean-linebreak
+f08f3a75a39f8e9a050af81ca2708887 vertical-korean-punct-box
+832c7559244634ba7a894cfbe43fd0fc vertical-korean-substitution
 f60f181a96aa649aa6f4e1ae31cac8f1 vertical-line-thickness
 2627366aae52c17e2c68d84bda42fc2d vertical-logical-props
 af1d2d90e32a2c51a8b4d306bb23c40a vertical-lr
